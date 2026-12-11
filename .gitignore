@@ -1,0 +1,6 @@
+/.local/
+/target/
+/.cache/
+node_modules/
+*.pcap
+*.pcapng
