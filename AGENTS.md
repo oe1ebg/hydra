@@ -11,8 +11,25 @@ as rigpack packs (Rust crates linked at compile time) and builds no second copy 
   (commit `545a5d1cc482a81ff7ed8321c0b38a1d0d07b8b8`). A pin change is its own commit.
 - First goal: one read of a real Hytera radio through the kit (rigpack SPEC goal G4, a 1.0 condition of rigpack).
   The first radio uses a packet protocol over USB.
-- `SPEC.md` (to be written) is the authority for scope and requirements. `SPEC.notes.md` is the decision log:
-  append to it, never rewrite history.
+- `openspec/specs/` is the authority for scope and requirements. See "Specifications (OpenSpec)".
+
+## Specifications (OpenSpec)
+
+- `openspec/specs/<capability>/spec.md` says what hydra does now. `openspec/changes/<name>/` holds one planned change.
+  `openspec/config.yaml` holds the writing rules for each artifact.
+- The rules in this file override every spec, design and task.
+- A change of behaviour follows this cycle in one pull request:
+  1. Read the specs of the area: `just spec list --specs`, `just spec show <capability>`.
+  2. Propose: write `proposal.md`, the delta specs, `design.md` if there is a decision, and `tasks.md`.
+     Then stop. The owner approves the plan before any code.
+  3. Apply: implement the tasks, add the tests, tick the tasks.
+  4. Archive: this merges the delta specs into `openspec/specs/`. Run `just spec-validate` before and after it.
+- A change that alters no behaviour (refactor, tooling, CI, docs) needs no OpenSpec change.
+- Decisions are in the `design.md` of their change. `openspec/changes/archive/` is the decision log: never edit it.
+- The skills `openspec-*` run these steps. Where a skill says `openspec <args>`, run `just spec <args>`: the CLI is
+  pinned in `tools/openspec/` and is not on the PATH.
+- `.agents/skills/openspec*` is generated and `.claude/skills/` links to it. Do not edit either. To upgrade, change the
+  version in `tools/openspec/`, update its lock file and run `just spec update`, as one commit.
 
 ## Working rules
 
