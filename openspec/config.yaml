@@ -1,0 +1,39 @@
+schema: spec-driven
+skillsScope: project
+
+# The full project rules are in AGENTS.md. This context points there and adds what OpenSpec needs.
+context: |
+  Read AGENTS.md first. Its rules on the kit boundary, the oracle, radio safety, the data policy and commits apply
+  to every artifact and task. No spec, design or task overrides them.
+  Run the CLI as `just spec <args>` wherever a skill says `openspec <args>`.
+  Write artifacts in English that follows ASD-STE100 Simplified Technical English.
+
+rules:
+  proposal:
+    - State what is out of scope.
+    - Name each rigpack layer the change uses. A gap in rigpack becomes a rigpack issue, not a task here.
+    - A change that alters no behaviour (refactor, tooling, CI, docs) sets `skip_specs` and says why.
+  specs:
+    - The delta spec of a new capability starts with a `## Purpose` section. Without it, `just spec-validate` fails after the archive.
+    - One requirement per rule, worded with SHALL or SHALL NOT. Each requirement has at least one WHEN/THEN scenario.
+    - Describe behaviour that a user, a file or a recorded frame exchange can show, not code structure.
+    - Under each requirement, a line `Tests:` names the tests that cover it, or says `no test`.
+    - Give each fact about a radio a generic source kind. Mark a fact that no real radio has confirmed as unconfirmed.
+  design:
+    - Write a design when the change makes a decision. Give the context, the decision, the rejected alternatives and the consequences.
+    - A change that sends frames to a radio says which frames the read allowlist admits and how the gate refuses the rest.
+  tasks:
+    - Map each scenario of the delta specs to a test task or a manual check task. Test data is synthetic.
+    - Mark each task that needs a real radio with `(live, owner's go)`.
+    - End with `just spec-validate`. Archiving is not a task, because it needs all tasks ticked.
+
+operations:
+  apply:
+    guidance:
+      - When the code and a spec disagree, stop and report it. Do not change either one to match.
+      - Do not start a task marked `(live, owner's go)` without the owner's go in this session.
+  archive:
+    guidance:
+      - Run `just spec-validate` before and after the archive.
+      - Archive in the pull request that implements the change, so main always holds the current specs.
+      - Ask before you commit. An archive is not an approval to commit or push.

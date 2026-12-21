@@ -7,4 +7,5 @@ the safety gate, transports, bindings, CLI, MCP server and UI. hydra supplies th
 Hytera-specific code as rigpack packs.
 
 Status: started 2026-12-11. The first goal is one read of a real radio through the kit (rigpack SPEC, goal G4).
-The specification (`SPEC.md`) is written next.
+The specifications are in `openspec/`, managed with [OpenSpec](https://github.com/Fission-AI/OpenSpec). None is written
+yet. `just` lists the commands.
