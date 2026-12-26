@@ -7,6 +7,13 @@ publish.workspace = true
 
 [dependencies]
 rigpack-codec.workspace = true
+rigpack-proto.workspace = true
+# The kit's USB opener (nusb backend). The pack only builds the opener from its own declaration.
+rigpack-io = { workspace = true, features = ["usb"] }
+
+[dev-dependencies]
+# The kit's fake USB, for the tests: no test opens a device.
+rigpack-io = { workspace = true, features = ["usb", "integration"] }
 
 [lints]
 workspace = true
