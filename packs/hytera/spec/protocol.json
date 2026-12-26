@@ -1,0 +1,72 @@
+{
+ "schema_version": "1.0.0",
+ "spec_version": "0.1.0",
+ "usb": {
+  "match": {
+   "vendor_id": 9099,
+   "product_id": 2577
+  },
+  "interface": 2,
+  "endpoint_out": 1,
+  "endpoint_in": 129,
+  "in_buffer_size": 1024,
+  "send_timeout_ms": 1000,
+  "recv_timeout_ms": 4000,
+  "layouts": [
+   {
+    "product_id": 2578,
+    "interface": 5,
+    "endpoint_out": 2,
+    "endpoint_in": 130,
+    "doc": "Product id 0x0A12, the second platform with the same packet framing. A composite device with six interfaces (0 to 5); only the programming interface 5 is claimed, never the network interface 2. Unconfirmed: only one radio showed this layout.",
+    "evidence": "E",
+    "source": [
+     "radio"
+    ]
+   }
+  ],
+  "doc": "Vendor id 0x238B. Product id 0x0A11, the first family: one vendor-specific interface, number 2, alternate setting 0, bulk OUT 0x01 and bulk IN 0x81. Its interrupt IN endpoint 0x82 is not declared: the programming link does not use it. Product id 0x0A21 is not listed, so the kit's opener refuses it. The firmware-loader mode has another vendor id and is refused as a device that is not of the vendor. The values in_buffer_size, send_timeout_ms and recv_timeout_ms are not radio facts: the kit schema requires them, and they are the provisional settings of hydra, not confirmed.",
+  "evidence": "C",
+  "source": [
+   "radio"
+  ]
+ },
+ "framings": [
+  {
+   "key": "placeholder",
+   "kind": "fixed_size",
+   "size": 1,
+   "doc": "Placeholder: the schema needs one framing. No sequence of this pack sends a frame yet, and the read allowlist is empty.",
+   "evidence": "?",
+   "source": [
+    "radio"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "key": "placeholder",
+   "framing": "placeholder",
+   "timeout_ms": 4000,
+   "doc": "Placeholder: the schema needs one step. It sends nothing: no frame is in the read allowlist.",
+   "evidence": "?",
+   "source": [
+    "radio"
+   ]
+  }
+ ],
+ "sequences": [
+  {
+   "key": "placeholder",
+   "kind": "packet",
+   "steps": [
+    "placeholder"
+   ],
+   "doc": "Placeholder: the schema needs one sequence. The gate admits no frame for it, because the pack declares no read allowlist.",
+   "evidence": "?",
+   "source": [
+    "radio"
+   ]
+  }
+ ]
+}

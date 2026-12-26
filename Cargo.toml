@@ -10,6 +10,8 @@ publish = false
 # The kit. Every rigpack crate uses this one commit (AGENTS.md, "What this is"). A pin change is its own commit.
 [workspace.dependencies]
 rigpack-codec = { git = "https://github.com/oe1ebg/rigpack", rev = "6b4ac42510500223baa0a827676f9da55e988aeb" }
+rigpack-io = { git = "https://github.com/oe1ebg/rigpack", rev = "6b4ac42510500223baa0a827676f9da55e988aeb", default-features = false }
+rigpack-proto = { git = "https://github.com/oe1ebg/rigpack", rev = "6b4ac42510500223baa0a827676f9da55e988aeb" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
