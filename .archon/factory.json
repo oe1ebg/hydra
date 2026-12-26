@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "profile": "product",
+  "spec_files": [
+    "openspec/project.md",
+    "openspec/specs/*/spec.md"
+  ],
+  "requirement_pattern": "[HS][0-9]+(?:\\.[0-9]+)?[a-z]?",
+  "required_tools": [
+    "just",
+    "cargo",
+    "python3",
+    "npm"
+  ],
+  "checks": [
+    {
+      "id": "ci",
+      "argv": [
+        "tools/ci.sh"
+      ],
+      "timeout_seconds": 1800
+    }
+  ],
+  "qa_allowed_executables": [
+    "python3",
+    "cargo",
+    "just"
+  ],
+  "protected_paths": [
+    "AGENTS.md",
+    "tools/check_deny_list.py",
+    "tools/check_no_radio_data.py",
+    ".pre-commit-config.yaml",
+    ".archon/**"
+  ],
+  "safety_paths": [
+    "packs/hytera/spec/protocol.json",
+    "packs/hytera/src/proto/**"
+  ],
+  "safety_requirements": [
+    "S1"
+  ],
+  "deny_list_env": [
+    "HYDRA_DENY_LIST"
+  ],
+  "leak_allow_literals": [
+    "https://github.com/oe1ebg/rigpack",
+    "oe1ebg/rigpack"
+  ],
+  "ci_checks": false,
+  "oracles": [
+    {
+      "id": "a",
+      "source_env": "HYDRA_ORACLE_A",
+      "fixtures": [],
+      "checks": []
+    }
+  ]
+}

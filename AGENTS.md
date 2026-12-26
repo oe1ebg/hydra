@@ -7,11 +7,13 @@ Guidance for AI coding agents (Claude Code and others) working in this repositor
 hydra is the Hytera product of the rigpack kit. It uses rigpack from its first line: it adds Hytera radios
 as rigpack packs (Rust crates linked at compile time) and builds no second copy of a kit layer.
 
-- Kit: `oe1ebg/rigpack`, used as a git dependency pinned to the tag `v0.2.0`
-  (commit `545a5d1cc482a81ff7ed8321c0b38a1d0d07b8b8`). A pin change is its own commit.
+- Kit: `oe1ebg/rigpack`, used as a git dependency pinned to one commit, named once in `Cargo.toml`
+  (`[workspace.dependencies]`). The pin moves to a release tag when the kit has one with its 1.x schemas.
+  A pin change is its own commit.
 - First goal: one read of a real Hytera radio through the kit (rigpack SPEC goal G4, a 1.0 condition of rigpack).
   The first radio uses a packet protocol over USB.
-- `openspec/specs/` is the authority for scope and requirements. See "Specifications (OpenSpec)".
+- `openspec/specs/` is the authority for scope and requirements, and `openspec/project.md` lists the purpose,
+  the safety rules, the stages and the capabilities. See "Specifications (OpenSpec)".
 
 ## Specifications (OpenSpec)
 
@@ -24,6 +26,9 @@ as rigpack packs (Rust crates linked at compile time) and builds no second copy 
      Then stop. The owner approves the plan before any code.
   3. Apply: implement the tasks, add the tests, tick the tasks.
   4. Archive: this merges the delta specs into `openspec/specs/`. Run `just spec-validate` before and after it.
+- In a factory run, the owner's review of the run's specification is the approval of step 2. The run then
+  writes the change, implements it and archives it in one pull request.
+- Each requirement title starts with its ID (`openspec/project.md`, "Requirement IDs").
 - A change that alters no behaviour (refactor, tooling, CI, docs) needs no OpenSpec change.
 - Decisions are in the `design.md` of their change. `openspec/changes/archive/` is the decision log: never edit it.
 - The skills `openspec-*` run these steps. Where a skill says `openspec <args>`, run `just spec <args>`: the CLI is
@@ -47,8 +52,8 @@ as rigpack packs (Rust crates linked at compile time) and builds no second copy 
   titles or its session or capture identifiers, and no tracked file quotes it. Facts learnt from it are written
   here in this repository's own words with a generic source kind.
 - Never run uv, python, git or a build inside an oracle tree. Oracle checks run from a scratch directory.
-- A deny-list check of every staged diff blocks names and paths from the brief (to be set up with the first
-  tooling commit).
+- A deny-list check of every staged diff blocks names and paths from the brief: `tools/check_deny_list.py`,
+  run by the pre-commit hook (`uvx pre-commit install`) with the list in `HYDRA_DENY_LIST`.
 
 ### Radio safety
 
@@ -60,6 +65,13 @@ as rigpack packs (Rust crates linked at compile time) and builds no second copy 
 
 Never commit real codeplugs, radio images, captures, vendor installers, binaries, manuals, anything extracted
 from them, or anything from the oracle. Test data is synthetic and generated.
+
+### Factory
+
+- The work on this project is done by factory runs that start from labelled issues. The descriptor is
+  `.archon/factory.json`. An interactive session changes only tooling, and only when the owner asks.
+- `tools/ci.sh` (`just ci`) runs every check. Run it before you say that a change is done.
+- An issue holds every fact its change needs. Facts from the oracle come through the factory's oracle desk.
 
 ### Commits
 

@@ -20,6 +20,10 @@ spec *args:
     fi
     OPENSPEC_TELEMETRY=0 DO_NOT_TRACK=1 exec "$bin" "$@"
 
+[doc("Run every check: what a factory run executes")]
+ci:
+    tools/ci.sh
+
 [doc("Validate all specs, active changes and the archive (strict)")]
 spec-validate:
     just spec validate --all --strict --no-interactive
