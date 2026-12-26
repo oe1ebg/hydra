@@ -1,0 +1,12 @@
+[package]
+name = "hydra-pack"
+description = "The Hytera pack of hydra: radio facts and radio-specific code for the rigpack kit"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+rigpack-codec.workspace = true
+
+[lints]
+workspace = true

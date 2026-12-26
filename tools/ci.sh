@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# The checks of this repository: what `just ci` and a factory run execute. A step is skipped with a note while
+# its input does not exist. CI never talks to a radio.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+step() { printf '\n== %s\n' "$*"; }
+
+# A factory run filters every diff itself and does not hand the list to the checks. A developer machine
+# without the .local brief skips the step with a note; the pre-commit hook does not skip.
+step "deny list"
+if [ -n "${HYDRA_DENY_LIST:-}" ]; then python3 tools/check_deny_list.py
+else echo "   (skipped: HYDRA_DENY_LIST not set)"; fi
+
+step "no radio data"
+python3 tools/check_no_radio_data.py --tracked
+
+step "requirements (OpenSpec)"
+if command -v npm >/dev/null; then just spec-validate
+else echo "   (skipped: npm not installed)"; fi
+
+step "rust"
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --locked
+
+printf '\nall steps done\n'

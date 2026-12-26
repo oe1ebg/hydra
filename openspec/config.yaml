@@ -16,6 +16,7 @@ rules:
   specs:
     - The delta spec of a new capability starts with a `## Purpose` section. Without it, `just spec-validate` fails after the archive.
     - One requirement per rule, worded with SHALL or SHALL NOT. Each requirement has at least one WHEN/THEN scenario.
+    - Each requirement title starts with its ID, `H<capability number>.<n>` (openspec/project.md). Never reuse an ID.
     - Describe behaviour that a user, a file or a recorded frame exchange can show, not code structure.
     - Under each requirement, a line `Tests:` names the tests that cover it, or says `no test`.
     - Give each fact about a radio a generic source kind. Mark a fact that no real radio has confirmed as unconfirmed.
