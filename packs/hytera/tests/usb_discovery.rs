@@ -234,13 +234,42 @@ fn an_endpoint_that_is_not_bulk_or_has_the_wrong_direction_is_refused() {
             ],
         }],
     );
-    mismatch(open(&fake).unwrap_err());
+    assert_eq!(
+        mismatch(open(&fake).unwrap_err()),
+        "endpoint_out 0x01 on interface 2 is a interrupt endpoint, expected bulk"
+    );
+    nothing_happened(&fake);
+
+    // the IN endpoint is not bulk
+    let fake = FakeUsb::new();
+    fake.plug_with_layout(
+        VENDOR,
+        FIRST,
+        512,
+        vec![InterfaceLayout {
+            number: 2,
+            endpoints: vec![
+                bulk(0x01),
+                EndpointLayout {
+                    address: 0x81,
+                    kind: TransferKind::Interrupt,
+                },
+            ],
+        }],
+    );
+    assert_eq!(
+        mismatch(open(&fake).unwrap_err()),
+        "endpoint_in 0x81 on interface 2 is a interrupt endpoint, expected bulk"
+    );
     nothing_happened(&fake);
 
     // the OUT address on the IN side
     let fake = FakeUsb::new();
     fake.plug_with_layout(VENDOR, FIRST, 512, vec![iface(2, &[0x01])]);
-    mismatch(open(&fake).unwrap_err());
+    assert_eq!(
+        mismatch(open(&fake).unwrap_err()),
+        "endpoint_in 0x81 on interface 2 has the wrong direction: found OUT, expected IN"
+    );
     nothing_happened(&fake);
 }
 

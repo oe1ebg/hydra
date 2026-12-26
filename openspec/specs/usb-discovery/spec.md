@@ -12,7 +12,7 @@ comes later with `product-cli`.
 
 ### Requirement: H2.1 Declared radios
 The pack SHALL declare vendor id 0x238B and a table of known product ids in the `usb` object of its protocol
-declaration, with a confirmation mark and a generic source kind (capture) for each row. The table SHALL hold the
+declaration, with a confirmation mark and a generic source kind (radio) for each row. The table SHALL hold the
 rows of the first scenario and no other. The pack SHALL NOT copy the kit's USB settings type, device search or opener.
 
 Tests: `the_spec_*`, `the_table_*`, `the_rows_*` and `no_endpoint_0x82_*` in `tests/usb_discovery.rs`

@@ -25,7 +25,7 @@
     ]
    }
   ],
-  "doc": "Vendor id 0x238B. Product id 0x0A11, the first family: one vendor-specific interface, number 2, alternate setting 0, bulk OUT 0x01 and bulk IN 0x81. Its interrupt IN endpoint 0x82 is not declared: the programming link does not use it. Product id 0x0A21 is not listed, so the kit's opener refuses it. The firmware-loader mode has another vendor id and is refused as a device that is not of the vendor.",
+  "doc": "Vendor id 0x238B. Product id 0x0A11, the first family: one vendor-specific interface, number 2, alternate setting 0, bulk OUT 0x01 and bulk IN 0x81. Its interrupt IN endpoint 0x82 is not declared: the programming link does not use it. Product id 0x0A21 is not listed, so the kit's opener refuses it. The firmware-loader mode has another vendor id and is refused as a device that is not of the vendor. The values in_buffer_size, send_timeout_ms and recv_timeout_ms are not radio facts: the kit schema requires them, and they are the provisional settings of hydra, not confirmed.",
   "evidence": "C",
   "source": [
    "radio"
