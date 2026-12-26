@@ -19,6 +19,14 @@ step "requirements (OpenSpec)"
 if command -v npm >/dev/null; then just spec-validate
 else echo "   (skipped: npm not installed)"; fi
 
+step "conformance files"
+# The generator makes the synthetic files again into a scratch directory. A tracked file that differs, a file
+# without a MANIFEST entry and a MANIFEST entry without a file all show as a difference.
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/hydra-conformance.XXXXXX")"
+trap 'rm -rf "$scratch"' EXIT
+python3 -B conformance/generate.py "$scratch"
+diff -r -x generate.py -x __pycache__ "$scratch" conformance
+
 step "rust"
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings

@@ -3,6 +3,8 @@
 //! Now it holds the USB declaration of the known radios (capability `usb-discovery`). The pack opens no device
 //! and sends no frame: the kit's opener applies the declaration when a session starts.
 
+pub mod file;
+
 use std::sync::OnceLock;
 
 use rigpack_io::usb::UsbOpener;
