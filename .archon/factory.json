@@ -44,7 +44,6 @@
     "HYDRA_DENY_LIST"
   ],
   "leak_allow_literals": [
-    "https://github.com/oe1ebg/rigpack",
     "oe1ebg/rigpack"
   ],
   "ci_checks": false,
