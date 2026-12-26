@@ -9,23 +9,24 @@ are kit paths. Line numbers are those of that commit.
 Source kind of every protocol fact below: analysis of the vendor protocol. A value that only one verified model
 confirmed is marked *unconfirmed*.
 
+Concrete protocol values were removed from this note on the owner's decision (2026-12-26). The evidence is kept
+outside this repository.
+
 ### Protocol facts used
 
 - Link: vendor bulk endpoints. One OUT transfer per request, one IN transfer per answer.
-- Outer layer: start byte, opcode, packet number, length, and a 16-bit ones'-complement checksum. The checksum
-  covers the whole packet. Its field (little-endian, offset 10) is zero during the computation. The bytes are
-  summed as little-endian words, the carries are folded, and the result is inverted.
-- Inner layer: start byte `0x02`, u16 LE opcode at 1, u16 LE payload length at 3, payload at 5, a 1-byte
-  checksum, end byte `0x03`. The inner frame is `7 + length` bytes. The inner checksum is
-  `(inverted 8-bit sum of opcode, length and payload bytes + 0x33) & 0xFF`. An answer opcode is the request
-  opcode OR `0x8000`.
+- Outer layer: a start byte, an opcode, a packet number, a length, and a 16-bit ones'-complement checksum over
+  the whole packet, with its own field zero during the computation.
+- Inner layer: a fixed start byte, an opcode, a payload length, the payload, a 1-byte checksum and a fixed end
+  byte. The inner checksum is an inverted 8-bit sum over a part of the frame plus a constant. An answer opcode
+  is derived from the request opcode.
 - Session: connect; identity queries (answered outside the read mode; model and firmware come only from them);
-  enter the read mode; a prepare step with a wait of about 2 to 3 s; block reads of 1500 bytes; leave the read
-  mode. The leave frame is also sent after any failure. A failed block is retried up to 3 times, 50 ms apart.
-- Prepare answer body: compressed stream length (u32 LE at offset 2) and image size (u32 LE at offset 6).
+  enter the read mode; a prepare step with a wait; block reads of a fixed size; leave the read mode. The leave
+  frame is also sent after any failure. A failed block is retried a limited number of times, with a delay.
+- The prepare answer announces the length of the compressed stream and the size of the image.
 - There is no last-block flag. The read ends when address + length equals the stream length.
-- The stream is about 90 to 105 KB (about 60 to 70 blocks). The image is about 4.5 MB. *Unconfirmed*: these
-  sizes, the prepare wait, the retry count and the retry delay. One verified model confirmed them.
+- The stream takes many blocks. *Unconfirmed*: the stream and image sizes, the prepare wait, the retry count and
+  the retry delay. One verified model confirmed them.
 - *Unconfirmed*: the size field in the stream header of the first block.
 
 ## Question 1: which read shape fits?
@@ -37,7 +38,7 @@ confirmed is marked *unconfirmed*.
   the first block.
 - **Prepared shape: fits the prepare step and the block reads.** It is `prepared_read`
   (`docs/PACKS.md:632-638`) with `crates/rigpack-proto/src/prepared_read.rs`: `PreparedDecl` 29-49
-  (`wait_ms`, `size_offset` 2, `size_width` 4, `le`, `min_size`/`max_size`, `block_size` 1500),
+  (`wait_ms`, `size_offset`, `size_width`, the byte order, `min_size`/`max_size`, `block_size`),
   `PreparedHooks` 102-116, `begin` 169-174 (the prepare frame is its first frame), `answer` 176-245
   (blocks only after the answer, the last block shorter, `Done(Image)` of the stream bytes).
 
