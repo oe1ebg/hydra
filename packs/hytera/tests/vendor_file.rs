@@ -334,6 +334,46 @@ fn a_changed_image_length_updates_the_body_length_and_the_total_size_only() {
 }
 
 #[test]
+fn a_changed_image_length_keeps_the_extra_bytes() {
+    let bytes = read("finding_extra_bytes.sample");
+    let file = parse(&bytes).unwrap();
+    assert_eq!(file.extra.len(), 9);
+    for new_len in [file.image.len() + 21, file.image.len() - 37] {
+        let mut image = file.image.clone();
+        image.resize(new_len, 0x5A);
+        let out = build_with_image(&file, &image, &FIXED_KEY).unwrap();
+        let again = parse(&out).unwrap();
+        assert_eq!(again.image, image);
+        assert_eq!(again.extra, file.extra);
+    }
+}
+
+#[test]
+fn a_total_size_too_small_for_a_shorter_image_has_its_own_reason() {
+    let mut bytes = read("plain_valid.sample");
+    bytes[0x18..0x1C].copy_from_slice(&10u32.to_le_bytes());
+    let file = parse(&bytes).unwrap();
+    let shorter = |by: usize| {
+        let image = &file.image[..file.image.len() - by];
+        build_with_image(&file, image, &FIXED_KEY)
+    };
+    // the field can go down to 0, but not below it
+    assert_eq!(shorter(10).unwrap()[0x18..0x1C], [0; 4]);
+    let err = shorter(11).unwrap_err();
+    assert_eq!(err, FileError::TotalSizeTooSmall);
+    assert_eq!(err.reason(), "total_size_too_small");
+    // a field that would pass the 32-bit limit is still too large
+    bytes[0x18..0x1C].copy_from_slice(&u32::MAX.to_le_bytes());
+    let file = parse(&bytes).unwrap();
+    let mut image = file.image.clone();
+    image.push(0);
+    assert_eq!(
+        build_with_image(&file, &image, &FIXED_KEY),
+        Err(FileError::TooLarge)
+    );
+}
+
+#[test]
 fn a_bare_image_builds_as_itself() {
     let bytes = read("bare_valid.sample");
     assert_eq!(build(&parse(&bytes).unwrap()).unwrap(), bytes);
@@ -371,6 +411,7 @@ fn unhex_key(m: &[Entry], name: &str) -> [u8; 16] {
 #[test]
 fn the_format_reports_findings_as_notes_and_refuses_damage() {
     let f = VendorFileFormat;
+    assert_eq!(f.key(), "vendor_file");
     let bytes = read("finding_version.sample");
     let parsed = f.parse(f.detect(&bytes).unwrap(), &bytes).unwrap();
     assert_eq!(parsed.detected().notes.len(), 1);

@@ -81,6 +81,8 @@ pub enum FileError {
     VariantNotKnown,
     /// A rebuilt file would not fit a 32-bit length.
     TooLarge,
+    /// On a rebuild with a shorter image, the total size field is too small to go down by the same difference.
+    TotalSizeTooSmall,
 }
 
 impl FileError {
@@ -95,6 +97,7 @@ impl FileError {
             FileError::NotDecrypted => "not_decrypted",
             FileError::VariantNotKnown => "variant_not_known",
             FileError::TooLarge => "too_large",
+            FileError::TotalSizeTooSmall => "total_size_too_small",
         }
     }
 
@@ -124,6 +127,9 @@ impl std::fmt::Display for FileError {
             FileError::NotDecrypted => "the body did not decrypt to an image",
             FileError::VariantNotKnown => "image variant not known",
             FileError::TooLarge => "the file would be larger than 32-bit lengths allow",
+            FileError::TotalSizeTooSmall => {
+                "the total size field is too small for the shorter image"
+            }
         })
     }
 }
@@ -458,6 +464,9 @@ pub fn build_with_image(
     };
     let d = u32::try_from(image.len()).map_err(|_| FileError::TooLarge)?;
     let total = i64::from(c.total_size) + i64::from(d) - i64::from(c.body_length);
+    if total < 0 {
+        return Err(FileError::TotalSizeTooSmall);
+    }
     let total = u32::try_from(total).map_err(|_| FileError::TooLarge)?;
     let mut out = c.head.clone();
     out[OFFSET_TOTAL..OFFSET_TOTAL + 4].copy_from_slice(&total.to_le_bytes());

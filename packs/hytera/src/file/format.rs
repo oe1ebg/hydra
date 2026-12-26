@@ -2,14 +2,12 @@
 
 use rigpack_codec::{Detected, Error, Format, Parsed, Result};
 
-use super::{
-    build, detect_kind, has_magic, has_marker, parse, FileError, Finding, HeaderValue, FIXED_KEY,
-};
+use super::{build, detect_kind, has_magic, has_marker, parse, FileError, Finding, HeaderValue};
 
 /// The key of the format.
-pub const FORMAT_KEY: &str = "vendor-file";
+pub const FORMAT_KEY: &str = "vendor_file";
 
-/// The vendor file format of the pack. A protected container is read and built with [`FIXED_KEY`].
+/// The vendor file format of the pack. A protected container is read and built with [`FIXED_KEY`](super::FIXED_KEY).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct VendorFileFormat;
 
@@ -72,7 +70,6 @@ impl Format for VendorFileFormat {
 
     fn build(&self, parsed: &Parsed) -> Result<Vec<u8>> {
         let file = parse(parsed.bytes()).map_err(to_error)?;
-        debug_assert_eq!(FIXED_KEY.len(), 16);
         build(&file).map_err(to_error)
     }
 }

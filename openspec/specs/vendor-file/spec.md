@@ -24,11 +24,11 @@ Tests: `each_valid_file_is_detected_as_its_kind`, `a_plain_body_is_not_decrypted
 - **THEN** it is a container
 
 #### Scenario: Bare image
-- **WHEN** a buffer has no marker and holds ASCII RCDB at bytes 2 to 5
+- **WHEN** a buffer has no marker and holds ASCII RCDB at bytes 2 to 5 (unconfirmed; source kind: analysis of vendor files)
 - **THEN** it is a bare image
 
 #### Scenario: Plain body
-- **WHEN** a container body, before any decryption, holds ASCII RCDB at body bytes 2 to 5
+- **WHEN** a container body, before any decryption, holds ASCII RCDB at body bytes 2 to 5 (unconfirmed; source kind: analysis of vendor files)
 - **THEN** the kind is plain, the image is the body unchanged, and every other container is protected
 
 ### Requirement: H7.2 Container fields
@@ -44,7 +44,7 @@ Tests: `the_container_fields_equal_the_manifest`
 
 #### Scenario: Marks
 - **WHEN** the facts of the layout are read
-- **THEN** the marker, the section order, the tags, the lengths and D are confirmed (source kind: analysis of the vendor software), the version 2 and the meaning of the total size field are unconfirmed (source kind: analysis of vendor files), and no checksum and no trailer are confirmed
+- **THEN** the marker, the section order, the tags, the lengths and D are confirmed (source kind: analysis of the vendor software), and these are unconfirmed (source kind: analysis of vendor files): the version 2, the meaning of the total size field, the absence of a checksum and the absence of a trailer
 
 #### Scenario: Fields
 - **WHEN** a valid synthetic container is opened
@@ -183,6 +183,7 @@ Parse then build SHALL give the input bytes again for every valid kind and for f
 container is encrypted again with the same key.
 
 Tests: `parse_then_build_gives_the_file_again`, `a_changed_image_length_updates_the_body_length_and_the_total_size_only`,
+`a_changed_image_length_keeps_the_extra_bytes`, `a_total_size_too_small_for_a_shorter_image_has_its_own_reason`,
 `a_bare_image_builds_as_itself`
 
 #### Scenario: Round trip
