@@ -8,9 +8,19 @@
 use rigpack_io::{Clock, Driver, DriverError, DriverOptions, PacketOpener};
 use rigpack_proto::write_policy::ApprovedImage;
 use rigpack_proto::{DriverPack, Identity, Machine, ModelAccess, ProtoError, Session};
-use rigpack_spec::Region;
+use rigpack_spec::{ModelStatus, Region};
 
 use super::gate::HyteraGate;
+
+/// The access of a model with `status`: the status is kept, and no status gives the read or the write allowance.
+/// A verified model has neither allowance in this change either.
+fn access_for(status: ModelStatus) -> ModelAccess {
+    ModelAccess {
+        status,
+        read: false,
+        write: false,
+    }
+}
 
 /// The error of every machine that this change does not give to the driver.
 fn not_in_this_change(step: &str) -> ProtoError {
@@ -26,11 +36,7 @@ impl DriverPack for HyteraGate {
     }
 
     fn model_access(model: &str) -> ModelAccess {
-        ModelAccess {
-            status: crate::spec().model_status(model),
-            read: false,
-            write: false,
-        }
+        access_for(crate::spec().model_status(model))
     }
 
     fn read_machine(_identity: &Identity) -> rigpack_proto::Result<Box<dyn Machine>> {
@@ -101,6 +107,20 @@ mod tests {
             not_in_this_change("write"),
             ProtoError::Spec { step, .. } if step == "write"
         ));
+    }
+
+    #[test]
+    fn no_model_status_gives_the_read_or_the_write_allowance() {
+        for status in [
+            ModelStatus::Verified,
+            ModelStatus::Unverified,
+            ModelStatus::Unknown,
+        ] {
+            let access = access_for(status);
+            assert!(!access.read, "{status:?}");
+            assert!(!access.write, "{status:?}");
+            assert_eq!(access.status, status);
+        }
     }
 
     #[test]
