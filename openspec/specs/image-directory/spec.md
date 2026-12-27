@@ -1,8 +1,8 @@
 ## Purpose
 
 Read the directory inside an image: the header, the modules and the nodes. For each node the pack gives the record
-count, the record length (from the image alone), the live records in logical order, and every stale and empty
-record with its bytes. It resolves logical and physical positions to records. An inconsistent directory gives
+count, the record length (from the image alone), the live records in logical order, and every record with its class
+and its bytes. It resolves logical and physical positions to records. An inconsistent directory gives
 findings and the rest is still read. The pack works on byte buffers only and sends nothing. The meaning of a node,
 the inner structure of records, layout generations, decryption and the CLI belong to later capabilities.
 
@@ -31,11 +31,11 @@ Tests: `the_header_gives_the_manifest_values_and_the_raw_bit`, `the_narrow_forma
 
 #### Scenario: Narrow format
 - **WHEN** an image has format flag 0, known only from analysis of the vendor software
-- **THEN** it is refused with the reason "directory format not supported", no module is given, and the pack does not panic
+- **THEN** it is refused with the reason `format_not_supported`, no module is given, and the pack does not panic
 
 #### Scenario: Not an image
 - **WHEN** a buffer has no RCDB at bytes 2 to 5, or is shorter than 0xC8 bytes
-- **THEN** it is refused, each case with its own reason
+- **THEN** it is refused with the reason `not_an_image` or `too_short`
 
 ### Requirement: H8.2 Modules
 In the wide format, the pack SHALL read the module table and the module headers. For each module it SHALL list the id, the position, the node count and the node data length, and SHALL keep module header bytes 4 to 11 and dword 0 as raw values.
@@ -75,6 +75,10 @@ Tests: `a_sub_node_flag_does_not_change_the_record_count`, `nodes_in_table_order
 - **WHEN** a synthetic node has the sub-node flag set
 - **THEN** the flag is given as set and N comes from bits 16 to 26 only, not N + 32768
 
+#### Scenario: Bits without a name
+- **WHEN** every bit without a name is set beside the 11-bit fields of the module header and the node header
+- **THEN** the node count, the header node id, N and k do not change, and the raw values equal the image bytes (test: `bits_without_a_name_do_not_change_a_field_and_are_kept`)
+
 #### Scenario: Header node id
 - **WHEN** the node id of the header differs from the node id of the node table
 - **THEN** both ids are given and there is no finding; that they always agree is unconfirmed (source kind: analysis of checked vendor files)
@@ -86,7 +90,7 @@ Tests: `a_sub_node_flag_does_not_change_the_record_count`, `nodes_in_table_order
 ### Requirement: H8.4 Record size from the image
 The record length of a node SHALL be L divided by N, both read from the node header. It SHALL NOT come from the
 model code, the model string, the node id or any table in the pack. All records of one node have this length. A
-node with N = 0 and L = 0 is an empty node: it has no records and gives no finding.
+node with N = 0, L = 0 and k = 0 is an empty node: it has no records and gives no finding.
 
 Tests: `the_record_length_comes_from_the_image_alone`, `an_empty_node_has_no_records_and_no_finding`
 
@@ -99,55 +103,66 @@ Tests: `the_record_length_comes_from_the_image_alone`, `an_empty_node_has_no_rec
 - **THEN** they give the same directory listing
 
 #### Scenario: Empty node
-- **WHEN** a node has N = 0 and L = 0
+- **WHEN** a node has N = 0, L = 0 and k = 0
 - **THEN** it is listed with no records and gives no finding; that rule is unconfirmed (source kind: analysis of checked vendor files)
 
 ### Requirement: H8.5 Live records
-When k > 0, the pack SHALL read and check only the first k entries of the entry table, which name the live records in logical order, and keep the slots after them raw and unchecked. When k = 0 every record is live in physical order. It SHALL return the logical position (1-based) and the physical index of each live record.
+k is the number of live records. The pack SHALL read and check only the first k entries of the entry table, which name the live records in logical order, and keep the slots after them raw and unchecked. When k = 0 the table names no live record. The pack SHALL return the logical position (1-based) and the physical index of each live record.
 
 Tests: `the_live_records_follow_the_entry_table_order`, `arbitrary_entry_slots_after_k_give_no_finding_and_are_kept`
 
 #### Scenario: Entry table layout
-- **WHEN** k > 0
-- **THEN** the entry table starts at node start + the offset at +0x12, and each entry has 6 bytes: a little-endian u16 physical index and a little-endian u32 byte offset (confirmed; source kind: analysis of the vendor software)
+- **WHEN** the entry table of a node is read
+- **THEN** it starts at node start + the offset at +0x12, and each entry has 6 bytes: a little-endian u16 physical index and a little-endian u32 byte offset (confirmed; source kind: analysis of the vendor software)
 
 #### Scenario: Entry table
 - **WHEN** a synthetic node with k > 0 is read
 - **THEN** the live records (logical position, physical index) equal its MANIFEST entry, in entry table order (confirmed; source kind: analysis of the vendor software)
 
 #### Scenario: k is zero
-- **WHEN** a node has k = 0
-- **THEN** all N records are live in physical order, also when all their bytes are 0x00 (confirmed; source kind: analysis of the vendor software)
+- **WHEN** a node has k = 0 and N above 0
+- **THEN** no record is live, no logical position resolves, and all N entry slots inside the image are given raw (test: `k_zero_gives_no_live_record_and_claims_nothing_about_content`)
+
+#### Scenario: Entry table faults when k is zero
+- **WHEN** a node has k = 0 and N above 0, and its entry table does not start inside the image
+- **THEN** the finding `entry_table_outside` is given, as for k above 0 (test: `k_zero_with_the_table_outside_the_image_gives_a_finding`)
+- **AND** a bad entry gives no finding, because no slot is among the first k entries
 
 #### Scenario: Slots after k
 - **WHEN** the entry slots after the first k hold arbitrary values
 - **THEN** there is no finding and the raw bytes equal the image bytes
 - **AND** that the checked tables have N entries, the k live ones first, then the free slots, together a permutation of all slots, is unconfirmed (source kind: analysis of checked vendor files)
 
-### Requirement: H8.6 Stale and empty records kept
-Only a record that is not live SHALL be classed: empty when all its bytes are 0x00 or all are 0xFF, stale otherwise. The pack SHALL return every record of every node with its physical index, class and bytes, unchanged. The live, stale and empty records of a node together SHALL be exactly its N records.
+### Requirement: H8.6 Records that are not live are kept
+A record that is not live SHALL be classed empty when it is blank (all its bytes are 0x00 or all are 0xFF). Otherwise it SHALL be stale when k is above 0, and unlisted when k = 0. The pack SHALL return every record with its physical index, class and unchanged bytes. They SHALL be exactly its N records, except where H8.8 gives fewer.
 
-Tests: `stale_and_empty_records_are_kept_and_cover_every_slot_once`, `k_zero_gives_every_record_live_also_when_all_bytes_are_zero`
+Tests: `stale_and_empty_records_are_kept_and_cover_every_slot_once`, `the_same_records_with_k_one_are_live_stale_and_empty`
 
 #### Scenario: Classes
 - **WHEN** a consistent synthetic image is read
-- **THEN** the physical indices of the stale records and of the empty records equal its MANIFEST entry; stale records are bytes left behind after a delete and occupy slots within the record count (confirmed; source kind: analysis of the vendor software)
+- **THEN** the physical indices of the stale, unlisted and empty records equal its MANIFEST entry; stale records are bytes left behind after a delete and occupy slots within the record count (confirmed; source kind: analysis of the vendor software)
+- **AND** that a record of only 0x00 or only 0xFF is an empty slot is unconfirmed (source kind: analysis of checked vendor files)
+
+#### Scenario: Unlisted records
+- **WHEN** a node has k = 0 and a record with content
+- **THEN** the record is classed unlisted, neither live nor stale, and there is no finding
+- **AND** the meaning of such a record is unconfirmed: the checked files do not tell whether it is fixed data, a leftover or live (source kind: analysis of checked vendor files)
 
 #### Scenario: Coverage
-- **WHEN** the records of a node are listed
+- **WHEN** the records of a node without a finding are listed
 - **THEN** they cover each physical index 0 to N-1 exactly once, and the bytes of each record equal the image bytes at data position + index x record length
 
 #### Scenario: Zero live record
-- **WHEN** a live record has all bytes 0x00
+- **WHEN** one of the first k entries names a record with all bytes 0x00
 - **THEN** it is classed live, not empty
 
 ### Requirement: H8.7 Position resolution
-The pack SHALL resolve a 1-based logical position n of a node to the physical index of entry table entry n-1, and
-for a node with k = 0 to physical index n-1. It SHALL resolve a 1-based physical slot s to the record with physical
-index s-1. Position 0 and positions out of range SHALL resolve to none and SHALL NOT panic. Which field uses which
+The pack SHALL resolve a 1-based logical position n of a node to the physical index of entry table entry n-1. It
+SHALL resolve a 1-based physical slot s to the record with physical index s-1. Position 0 and positions out of range
+SHALL resolve to none and SHALL NOT panic; with k = 0 every logical position is out of range. Which field uses which
 encoding is outside this capability.
 
-Tests: `positions_resolve_and_out_of_range_gives_none`
+Tests: `positions_resolve_and_out_of_range_gives_none`, `a_bad_entry_does_not_move_the_positions_after_it`
 
 #### Scenario: Logical positions
 - **WHEN** logical positions 1 to k are resolved (confirmed; source kind: analysis of the vendor software)
@@ -161,18 +176,45 @@ Tests: `positions_resolve_and_out_of_range_gives_none`
 - **WHEN** position 0, k+1 or N+1 is resolved
 - **THEN** the result is none and there is no panic
 
+#### Scenario: Bad entry
+- **WHEN** one of the first k entries has an index >= N or repeats an earlier index
+- **THEN** its logical position resolves to none, and the entries after it keep their logical positions
+
 ### Requirement: H8.8 Inconsistent directory
-A directory that is not consistent SHALL give a finding that names the kind, the module id and the node id where one applies, and the pack SHALL still read every other module and node. A node that has a finding keeps every byte that can be read. Records are not given when the record length is not defined.
+A directory that is not consistent SHALL give a finding that names the kind, the module id and the node id where one applies, and the pack SHALL still read every other module and node. A node that has a finding keeps every byte that can be read. Records are not given when the record length is not defined. A cut record SHALL NOT be given.
 
 Tests: `each_fault_image_gives_the_findings_of_its_manifest_entry`, `consistent_images_give_no_finding`, `the_same_node_id_in_two_modules_gives_no_finding`
 
 #### Scenario: Finding kinds
 - **WHEN** a directory is read
-- **THEN** the finding kinds are: the module table does not end exactly at the image end; the module table is not fully inside the image; a module, node table or node header is outside the image; a node lies outside the node data of its module; a node's record data is outside the image; L does not divide by N; N = 0 with L above 0; the module id in the table differs from the module header; a module id occurs twice; a node id occurs twice inside one module; k is greater than N; the entry table is outside the image; one of the first k entries has an index >= N, a duplicate index, or an offset that is not index x record length
+- **THEN** the finding kinds are: the module table does not end exactly at the image end (`module_table_end`); the module table is not fully inside the image (`module_table_outside`); a module (`module_outside_image`), node table (`node_table_outside`) or node header (`node_header_outside`) is outside the image; a node lies outside the node data of its module (`node_outside_module_data`); a node's record data is outside the image (`node_data_outside_image`); L does not divide by N (`length_not_divisible`); N = 0 with L above 0 (`empty_count_with_data`); the module id in the table differs from the module header (`module_id_mismatch`); a module id occurs twice (`module_id_duplicate`); a node id occurs twice inside one module (`node_id_duplicate`); k is greater than N, also when N = 0 (`live_count_exceeds_records`); the entry table is outside the image (`entry_table_outside`); one of the first k entries has an index >= N (`entry_index_out_of_range`), a duplicate index (`entry_index_duplicate`), or an offset that is not index x record length (`entry_offset_wrong`); the record limit is reached (`record_limit`)
 
 #### Scenario: One fault each
-- **WHEN** each synthetic fault image is read, one per fault kind
+- **WHEN** each synthetic fault image is read, at least one per finding kind
 - **THEN** its findings (kind, module id, node id) equal its MANIFEST entry, and every module and node without a finding is listed as its MANIFEST entry gives it
+
+#### Scenario: Empty node with a live count
+- **WHEN** a node has N = 0, L = 0 and k above 0
+- **THEN** the finding `live_count_exceeds_records` is given (test: `an_empty_node_with_a_live_count_gives_a_finding`)
+
+#### Scenario: Cut record data
+- **WHEN** the record data of a node passes the image end and L divides by N
+- **THEN** the node gives the record length, every whole record inside the image, and all its data bytes inside the image as raw data; a record that is cut is not given as a record (test: `a_cut_node_gives_its_whole_records_and_every_byte_inside_the_image`)
+
+#### Scenario: Raw data
+- **WHEN** a node is listed, with or without a finding
+- **THEN** its record data inside the image is given raw, also when L does not divide by N or N = 0 (test: `the_raw_data_of_a_faulty_node_is_kept`)
+
+#### Scenario: Record limit
+- **WHEN** nodes overlap or have records of zero length, so that the nodes of an image together need more than 65536 + 2 x image length units
+- **THEN** each node that does not fit gives the finding `record_limit` and keeps its header values, record length and raw data, but gives no live entries and no records, and the smaller nodes after it are still read (test: `nodes_past_the_record_limit_give_a_finding_and_no_records`)
+- **AND** a node needs 22 units, plus the larger of N and its data bytes inside the image, plus 6 x k; the limit is a rule of the pack against hostile input, not a fact of the format
+
+#### Scenario: Known limits
+- **WHEN** a directory has one of these faults
+- **THEN** the pack gives no more than this: if a node table passes the image end, no node of that module is listed, also not the nodes whose entries are inside the image
+- **AND** if k is greater than N, or k is above 0 and the entry table is outside the image, no record is classed live, so a live record can be classed stale or empty, and only the finding shows it
+- **AND** only the node header is compared with the node data of the module, so record data that passes the end of the node data gives no finding, because it is unconfirmed that the node data length always includes it
 
 #### Scenario: Entry faults
 - **WHEN** one of the first k entries has an index >= N, a duplicate index or a wrong offset
@@ -211,7 +253,7 @@ Tests: `the_generated_images_are_synthetic`, and the CI step "conformance files 
 
 #### Scenario: Image set
 - **WHEN** the generator runs
-- **THEN** the images include consistent directories, k = 0 nodes, a node with the sub-node flag set, an empty node, a node whose header id differs from its table id, the same node id in two modules, entry slots after k with arbitrary values, stale and empty records, out-of-order nodes, two record lengths for one node id, a narrow-format image and one image for each finding kind of H8.8
+- **THEN** the images include consistent directories, k = 0 nodes with blank records, with content and with both, the same record bytes with k = 0 and with k = 1, a node with the sub-node flag set, an empty node, a node whose header id differs from its table id, the same node id in two modules, entry slots after k with arbitrary values, stale, unlisted and empty records, out-of-order nodes, two record lengths for one node id, a narrow-format image, bits without a name set beside the 11-bit fields, and at least one image for each finding kind of H8.8
 
 #### Scenario: CI comparison
 - **WHEN** the CI generates the folder into a scratch directory

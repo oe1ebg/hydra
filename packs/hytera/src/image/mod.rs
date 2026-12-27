@@ -1,8 +1,9 @@
-//! The directory inside an image (capability `image-directory`): header, modules, nodes, live, stale and empty
-//! records, and position resolution. It works on byte buffers only and never interprets the content of a record.
+//! The directory inside an image (capability `image-directory`): header, modules, nodes, records with
+//! their class, and position resolution. It works on byte buffers only and never interprets the content of a record.
 //!
 //! The reader never panics: every read goes through a checked slice, and every address is computed in `u64`.
-//! An inconsistent directory gives findings and the rest is still read.
+//! An inconsistent directory gives findings and the rest is still read. Record bytes are borrowed from the image, and
+//! the record limit bounds the memory and the work for nodes that overlap or have records of zero length.
 
 use std::collections::HashSet;
 
@@ -16,6 +17,9 @@ pub const NODE_HEADER_LEN: u64 = 22;
 const MODULE_ENTRY: u64 = 5;
 const NODE_ENTRY: u64 = 6;
 const LIVE_ENTRY: u64 = 6;
+/// The record limit is this value plus twice the image length. Nodes that do not overlap and have records of one
+/// byte or more never reach it.
+const RECORD_LIMIT_BASE: u64 = 0x1_0000;
 
 /// The values of the image header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +76,7 @@ pub enum FindingKind {
     EntryIndexOutOfRange,
     EntryIndexDuplicate,
     EntryOffsetWrong,
+    RecordLimit,
 }
 
 impl FindingKind {
@@ -95,6 +100,7 @@ impl FindingKind {
             FindingKind::EntryIndexOutOfRange => "entry_index_out_of_range",
             FindingKind::EntryIndexDuplicate => "entry_index_duplicate",
             FindingKind::EntryOffsetWrong => "entry_offset_wrong",
+            FindingKind::RecordLimit => "record_limit",
         }
     }
 }
@@ -107,21 +113,26 @@ pub struct Finding {
     pub node: Option<u16>,
 }
 
-/// The class of a record.
+/// The class of a record. A blank record has only 0x00 bytes or only 0xFF bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordClass {
+    /// One of the first k entries of the entry table names it. It can be blank.
     Live,
+    /// Not live, with content, in a node with k above 0.
     Stale,
+    /// Not live and blank.
     Empty,
+    /// With content, in a node with k = 0: the checked files do not tell if it is fixed data, a leftover or live.
+    Unlisted,
 }
 
-/// One record of a node, with its bytes unchanged.
+/// One record of a node, with its bytes unchanged. It is always a whole record.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Record {
+pub struct Record<'a> {
     /// Physical index, 0-based.
     pub index: usize,
     pub class: RecordClass,
-    pub bytes: Vec<u8>,
+    pub bytes: &'a [u8],
 }
 
 /// A live record: its 1-based logical position and its physical index (0-based).
@@ -133,7 +144,7 @@ pub struct LiveRecord {
 
 /// One node of a module.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Node {
+pub struct Node<'a> {
     /// The id of the module that holds the node (the id of the module table).
     pub module_id: u8,
     /// The node id of the node table.
@@ -164,13 +175,16 @@ pub struct Node {
     pub raw_0a: u32,
     /// The live records in logical order.
     pub live: Vec<LiveRecord>,
-    /// Every record in physical order; empty when the record length is not defined.
-    pub records: Vec<Record>,
-    /// The bytes of the entry slots after the first k, as far as they lie inside the image, unchecked.
-    pub entry_slots_raw: Vec<u8>,
+    /// The records in physical order, each one whole. It is empty when the record length is not defined or the record
+    /// limit is reached, and it has fewer than N records when the data passes the image end.
+    pub records: Vec<Record<'a>>,
+    /// The record data as far as it lies inside the image, also when no records are given.
+    pub data: &'a [u8],
+    /// The bytes of the entry slots after the first k (all slots when k = 0), as far as they lie inside the image, unchecked.
+    pub entry_slots_raw: &'a [u8],
 }
 
-impl Node {
+impl<'a> Node<'a> {
     /// The physical index (0-based) of the 1-based logical position `n`; none for 0 and out of range.
     pub fn resolve_logical(&self, n: usize) -> Option<usize> {
         if n == 0 {
@@ -182,8 +196,8 @@ impl Node {
             .map(|l| l.physical)
     }
 
-    /// The record of the 1-based physical slot `s`; none for 0 and out of range.
-    pub fn resolve_physical(&self, s: usize) -> Option<&Record> {
+    /// The record of the 1-based physical slot `s`; none for 0, out of range and a record that is not given.
+    pub fn resolve_physical(&self, s: usize) -> Option<&Record<'a>> {
         if s == 0 {
             return None;
         }
@@ -193,7 +207,7 @@ impl Node {
 
 /// One module of the image.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Module {
+pub struct Module<'a> {
     /// The id of the module table.
     pub id: u8,
     /// The id of the module header (bits 5 to 7 of its first byte).
@@ -209,15 +223,15 @@ pub struct Module {
     /// Module header bytes 4 to 11, unchanged.
     pub raw_4_12: [u8; 8],
     /// The nodes in the order of the node table.
-    pub nodes: Vec<Node>,
+    pub nodes: Vec<Node<'a>>,
 }
 
 /// The directory of an image.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Directory {
+pub struct Directory<'a> {
     pub header: Header,
     /// The modules in the order of the module table.
-    pub modules: Vec<Module>,
+    pub modules: Vec<Module<'a>>,
     pub findings: Vec<Finding>,
 }
 
@@ -257,7 +271,7 @@ pub fn read_header(bytes: &[u8]) -> Result<Header, DirectoryError> {
 
 /// Read the directory of an image. The reader checks the header and the format, then reads every module and
 /// node it can; what is not consistent gives a finding.
-pub fn read_directory(bytes: &[u8]) -> Result<Directory, DirectoryError> {
+pub fn read_directory(bytes: &[u8]) -> Result<Directory<'_>, DirectoryError> {
     let header = read_header(bytes)?;
     if !header.wide {
         return Err(DirectoryError::FormatNotSupported(header));
@@ -282,6 +296,7 @@ pub fn read_directory(bytes: &[u8]) -> Result<Directory, DirectoryError> {
             node: None,
         });
     }
+    let mut budget = RECORD_LIMIT_BASE + 2 * len;
     let mut seen_modules = HashSet::new();
     if table >= HEADER_LEN as u64 {
         for i in 0..count {
@@ -299,7 +314,7 @@ pub fn read_directory(bytes: &[u8]) -> Result<Directory, DirectoryError> {
                 });
             }
             let start = HEADER_LEN as u64 + u64::from(offset);
-            if let Some(m) = read_module(bytes, id, start, &mut findings) {
+            if let Some(m) = read_module(bytes, id, start, &mut budget, &mut findings) {
                 modules.push(m);
             }
         }
@@ -319,7 +334,13 @@ fn push(findings: &mut Vec<Finding>, kind: FindingKind, module: u8, node: Option
     });
 }
 
-fn read_module(bytes: &[u8], id: u8, start: u64, findings: &mut Vec<Finding>) -> Option<Module> {
+fn read_module<'a>(
+    bytes: &'a [u8],
+    id: u8,
+    start: u64,
+    budget: &mut u64,
+    findings: &mut Vec<Finding>,
+) -> Option<Module<'a>> {
     let len = bytes.len() as u64;
     let Some(head) = slice_at(bytes, start, MODULE_HEADER_LEN) else {
         push(findings, FindingKind::ModuleOutsideImage, id, None);
@@ -362,21 +383,22 @@ fn read_module(bytes: &[u8], id: u8, start: u64, findings: &mut Vec<Finding>) ->
         if !seen_nodes.insert(table_id) {
             push(findings, FindingKind::NodeIdDuplicate, id, Some(table_id));
         }
-        if let Some(n) = read_node(bytes, id, table_id, node_start, data_end, findings) {
+        if let Some(n) = read_node(bytes, id, table_id, node_start, data_end, budget, findings) {
             module.nodes.push(n);
         }
     }
     Some(module)
 }
 
-fn read_node(
-    bytes: &[u8],
+fn read_node<'a>(
+    bytes: &'a [u8],
     module: u8,
     table_id: u16,
     start: u64,
     data_end: u64,
+    budget: &mut u64,
     findings: &mut Vec<Finding>,
-) -> Option<Node> {
+) -> Option<Node<'a>> {
     let len = bytes.len() as u64;
     let mut find = |kind| push(findings, kind, module, Some(table_id));
     let Some(head) = slice_at(bytes, start, NODE_HEADER_LEN) else {
@@ -393,6 +415,7 @@ fn read_node(
     let l = u32_at(head, 14)?;
     let entry_off = u64::from(u32_at(head, 18)?);
     let data_pos = start + NODE_HEADER_LEN;
+    let data = slice_at(bytes, data_pos, u64::from(l).min(len - data_pos))?;
     let mut node = Node {
         module_id: module,
         table_id,
@@ -410,11 +433,14 @@ fn read_node(
         raw_0a: u32_at(head, 10)?,
         live: Vec::new(),
         records: Vec::new(),
-        entry_slots_raw: Vec::new(),
+        data,
+        entry_slots_raw: &[],
     };
-    if data_pos + u64::from(l) > len {
+    if (data.len() as u64) < u64::from(l) {
         find(FindingKind::NodeDataOutsideImage);
-        return Some(node);
+    }
+    if k > n {
+        find(FindingKind::LiveCountExceedsRecords);
     }
     if n == 0 {
         if l > 0 {
@@ -428,37 +454,35 @@ fn read_node(
     }
     let rl = l / n;
     node.record_len = Some(rl);
-    let rl64 = u64::from(rl);
-    let n64 = u64::from(n);
-    let mut live_idx: Vec<(usize, usize)> = Vec::new();
-    if k == 0 {
-        live_idx = (0..n as usize).map(|i| (i + 1, i)).collect();
-    } else if k > n {
-        find(FindingKind::LiveCountExceedsRecords);
-    } else {
-        let tpos = start + entry_off;
-        if slice_at(bytes, tpos, LIVE_ENTRY * u64::from(k)).is_none() {
-            find(FindingKind::EntryTableOutside);
-        } else {
-            let mut seen = HashSet::new();
+    let cost = NODE_HEADER_LEN + (data.len() as u64).max(u64::from(n)) + LIVE_ENTRY * u64::from(k);
+    let Some(left) = budget.checked_sub(cost) else {
+        find(FindingKind::RecordLimit);
+        return Some(node);
+    };
+    *budget = left;
+    let count = n as usize;
+    let mut is_live = vec![false; count];
+    if k <= n {
+        let table = start + entry_off;
+        let used = LIVE_ENTRY * u64::from(k);
+        // with k = 0 no entry is read, but the table must still start inside the image
+        if let Some(entries) = slice_at(bytes, table, used).filter(|_| table < len) {
             let (mut range, mut dup, mut off) = (false, false, false);
             for e in 0..u64::from(k) {
-                let (Some(idx), Some(o)) = (
-                    u16_at(bytes, tpos + LIVE_ENTRY * e),
-                    u32_at(bytes, tpos + LIVE_ENTRY * e + 2),
-                ) else {
-                    break;
-                };
-                let idx = u64::from(idx);
-                if idx >= n64 {
-                    range = true;
-                } else if !seen.insert(idx) {
-                    dup = true;
-                } else {
-                    if u64::from(o) != idx * rl64 {
-                        off = true;
+                let physical = usize::from(u16_at(entries, LIVE_ENTRY * e)?);
+                let offset = u64::from(u32_at(entries, LIVE_ENTRY * e + 2)?);
+                match is_live.get_mut(physical) {
+                    None => range = true,
+                    Some(true) => dup = true,
+                    Some(seen) => {
+                        *seen = true;
+                        off |= offset != physical as u64 * u64::from(rl);
+                        // a bad entry keeps its logical position, so the entries after it do not move
+                        node.live.push(LiveRecord {
+                            logical: e as usize + 1,
+                            physical,
+                        });
                     }
-                    live_idx.push((e as usize + 1, idx as usize));
                 }
             }
             for (flag, kind) in [
@@ -470,34 +494,30 @@ fn read_node(
                     find(kind);
                 }
             }
-            let slots_from = tpos + LIVE_ENTRY * u64::from(k);
-            let slots_to = (tpos + LIVE_ENTRY * n64).min(len);
-            if slots_to > slots_from {
-                node.entry_slots_raw = slice_at(bytes, slots_from, slots_to - slots_from)
-                    .unwrap_or_default()
-                    .to_vec();
-            }
+            let slots = table + used;
+            let free = LIVE_ENTRY * u64::from(n - k);
+            node.entry_slots_raw = slice_at(bytes, slots, free.min(len - slots))?;
+        } else {
+            find(FindingKind::EntryTableOutside);
         }
     }
-    node.live = live_idx
-        .iter()
-        .map(|&(l, p)| LiveRecord {
-            logical: l,
-            physical: p,
-        })
-        .collect();
-    let live_set: HashSet<usize> = live_idx.into_iter().map(|(_, p)| p).collect();
-    for i in 0..n64 {
-        let b = slice_at(bytes, data_pos + i * rl64, rl64)?.to_vec();
-        let class = if live_set.contains(&(i as usize)) {
+    let size = rl as usize;
+    for (index, live) in is_live.into_iter().enumerate() {
+        // a record that passes the image end is not given; its bytes stay in `data`
+        let Some(b) = data.get(index * size..(index + 1) * size) else {
+            break;
+        };
+        let class = if live {
             RecordClass::Live
         } else if b.iter().all(|&x| x == 0) || b.iter().all(|&x| x == 0xFF) {
             RecordClass::Empty
+        } else if k == 0 {
+            RecordClass::Unlisted
         } else {
             RecordClass::Stale
         };
         node.records.push(Record {
-            index: i as usize,
+            index,
             class,
             bytes: b,
         });

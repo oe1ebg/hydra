@@ -46,8 +46,9 @@ fn lines<'a>(m: &'a [Entry], file: &str, kind: &str) -> Vec<&'a Entry> {
         .collect()
 }
 
-fn open(name: &str) -> Directory {
-    read_directory(&read(name)).unwrap()
+/// The directory borrows the image, so the image lives until the test process ends.
+fn open(name: &str) -> Directory<'static> {
+    read_directory(read(name).leak()).unwrap()
 }
 
 fn num<T: std::str::FromStr>(s: &str) -> T
@@ -66,7 +67,7 @@ fn unhex(s: &str) -> Vec<u8> {
         .collect()
 }
 
-fn node_of<'a>(d: &'a Directory, e: &Entry) -> &'a Node {
+fn node_of<'a>(d: &'a Directory<'a>, e: &Entry) -> &'a Node<'a> {
     &d.modules[num::<usize>(&e["module_index"])].nodes[num::<usize>(&e["node_index"])]
 }
 
@@ -153,6 +154,7 @@ fn check_node(d: &Directory, e: &Entry, bytes: &[u8]) {
             .collect()
     };
     assert_eq!(of(RecordClass::Stale), list(&e["stale"]), "{e:?}");
+    assert_eq!(of(RecordClass::Unlisted), list(&e["unlisted"]), "{e:?}");
     assert_eq!(of(RecordClass::Empty), list(&e["empty"]), "{e:?}");
     assert_eq!(
         of(RecordClass::Live),
@@ -197,6 +199,8 @@ fn check_image(m: &[Entry], e: &Entry) {
         "{name}"
     );
     assert_eq!(findings_of(&d), findings_in(m, name), "{name}");
+    let listed: Vec<usize> = d.modules.iter().map(|x| x.nodes.len()).collect();
+    assert_eq!(listed, list(&e["listed"]), "{name}");
     for me in lines(m, name, "module") {
         let md = &d.modules[num::<usize>(&me["module_index"])];
         assert_eq!(md.id, num::<u8>(&me["id"]), "{name}");
@@ -325,15 +329,69 @@ fn an_empty_node_has_no_records_and_no_finding() {
     assert!(d.findings.is_empty());
 }
 
+/// The classes of the records of a node, in physical order.
+fn classes(n: &Node) -> Vec<RecordClass> {
+    n.records.iter().map(|r| r.class).collect()
+}
+
 #[test]
-fn k_zero_gives_every_record_live_also_when_all_bytes_are_zero() {
-    let d = open("dir_basic.sample");
+fn k_zero_gives_no_live_record_and_claims_nothing_about_content() {
+    use RecordClass::{Empty, Unlisted};
+    let bytes = read("dir_k0_records.sample");
+    let d = read_directory(&bytes).unwrap();
+    assert!(d.findings.is_empty());
+    let nodes = &d.modules[0].nodes;
+    assert_eq!(classes(&nodes[0]), vec![Empty; 3]);
+    assert_eq!(classes(&nodes[1]), vec![Unlisted; 3]);
+    assert_eq!(classes(&nodes[2]), vec![Empty, Unlisted, Empty, Empty]);
+    // the last node has bad entries in its table: they are not checked
+    assert_eq!(classes(&nodes[3]), vec![Unlisted, Empty, Unlisted]);
+    for n in nodes {
+        assert_eq!(n.live_count, 0);
+        assert!(n.live.is_empty() && n.resolve_logical(1).is_none());
+        // the table follows the record data and has a slot for each record
+        let table = n.data_position as usize + n.data_len as usize;
+        let len = 6 * n.record_count as usize;
+        assert_eq!(n.entry_slots_raw, &bytes[table..table + len]);
+    }
+}
+
+#[test]
+fn the_same_records_with_k_one_are_live_stale_and_empty() {
+    use RecordClass::{Empty, Live, Stale, Unlisted};
+    let (d0, d1) = (
+        open("dir_k0_same_bytes.sample"),
+        open("dir_k1_same_bytes.sample"),
+    );
+    let (k0, k1) = (&d0.modules[0].nodes[0], &d1.modules[0].nodes[0]);
+    assert_eq!(k0.data, k1.data);
+    assert_eq!(classes(k0), vec![Empty, Unlisted, Empty, Empty]);
+    // the live record is blank and stays live
+    assert_eq!(classes(k1), vec![Live, Stale, Empty, Empty]);
+    assert_eq!(
+        (k0.entry_slots_raw.len(), k1.entry_slots_raw.len()),
+        (24, 18)
+    );
+}
+
+#[test]
+fn k_zero_with_the_table_outside_the_image_gives_a_finding() {
+    let d = open("dir_fault_k0_entry_table_outside.sample");
+    let f: Vec<_> = d.findings.iter().map(|f| (f.kind.name(), f.node)).collect();
+    assert_eq!(f, vec![("entry_table_outside", Some(0x20))]);
     let n = &d.modules[0].nodes[0];
-    assert_eq!(n.live_count, 0);
-    assert_eq!(n.live.len(), 4);
-    assert!(n.records[2].bytes.iter().all(|&b| b == 0));
-    assert!(n.records.iter().all(|r| r.class == RecordClass::Live));
-    assert!(n.entry_slots_raw.is_empty());
+    assert_eq!(classes(n), vec![RecordClass::Unlisted; 3]);
+    assert!(n.live.is_empty() && n.entry_slots_raw.is_empty());
+    // a table that starts exactly at the image end has no byte inside the image
+    let mut bytes = read("dir_k0_same_bytes.sample");
+    let p = open("dir_k0_same_bytes.sample").modules[0].nodes[0].position as usize;
+    for (inside, findings) in [(0, 1), (1, 0)] {
+        let offset = (bytes.len() - p - inside) as u32;
+        bytes[p + 18..p + 22].copy_from_slice(&offset.to_le_bytes());
+        let d = read_directory(&bytes).unwrap();
+        assert_eq!(d.findings.len(), findings);
+        assert_eq!(d.modules[0].nodes[0].entry_slots_raw.len(), inside);
+    }
 }
 
 #[test]
@@ -415,8 +473,9 @@ fn positions_resolve_and_out_of_range_gives_none() {
     }
     assert!(n.resolve_physical(0).is_none() && n.resolve_physical(6).is_none());
     let k0 = &d.modules[0].nodes[0];
-    assert_eq!(k0.resolve_logical(4), Some(3));
-    assert_eq!(k0.resolve_logical(5), None);
+    assert_eq!(k0.live_count, 0);
+    assert_eq!(k0.resolve_logical(1), None);
+    assert_eq!(k0.resolve_physical(4).unwrap().index, 3);
     assert_eq!(k0.resolve_logical(usize::MAX), None);
 }
 
@@ -427,14 +486,14 @@ fn each_fault_image_gives_the_findings_of_its_manifest_entry() {
         .into_iter()
         .filter(|e| e["file"].starts_with("dir_fault_"))
         .collect();
-    assert_eq!(faults.len(), 17);
+    assert_eq!(faults.len(), 21);
     let mut kinds: Vec<String> = faults
         .iter()
         .map(|e| findings_in(&m, &e["file"])[0].0.clone())
         .collect();
     kinds.sort();
     kinds.dedup();
-    assert_eq!(kinds.len(), 17);
+    assert_eq!(kinds.len(), 18);
     for e in faults {
         let d = open(&e["file"]);
         assert_eq!(
@@ -443,6 +502,118 @@ fn each_fault_image_gives_the_findings_of_its_manifest_entry() {
             "{}",
             e["file"]
         );
+    }
+}
+
+#[test]
+fn a_cut_node_gives_its_whole_records_and_every_byte_inside_the_image() {
+    let bytes = read("dir_fault_node_data_outside.sample");
+    let d = read_directory(&bytes).unwrap();
+    let n = &d.modules[1].nodes[1];
+    assert_eq!((n.record_count, n.data_len), (3, 60));
+    assert_eq!(n.record_len, Some(20));
+    let start = n.data_position as usize;
+    // the third record is cut, so it is not given as a record
+    assert_eq!(n.records.len(), 2);
+    for (i, r) in n.records.iter().enumerate() {
+        assert_eq!(r.index, i);
+        assert_eq!(r.bytes, &bytes[start + 20 * i..start + 20 * i + 20]);
+    }
+    assert_eq!(n.records[1].class, RecordClass::Live);
+    assert!(n.resolve_physical(3).is_none());
+}
+
+#[test]
+fn the_raw_data_of_a_faulty_node_is_kept() {
+    for (file, module, node, len) in [
+        ("dir_fault_node_data_outside.sample", 1, 1, 52),
+        ("dir_fault_length_not_divisible.sample", 1, 0, 13),
+        ("dir_fault_zero_count_with_data.sample", 1, 0, 12),
+    ] {
+        let bytes = read(file);
+        let d = read_directory(&bytes).unwrap();
+        let n = &d.modules[module].nodes[node];
+        let start = n.data_position as usize;
+        assert_eq!(n.data, &bytes[start..start + len], "{file}");
+    }
+}
+
+#[test]
+fn nodes_past_the_record_limit_give_a_finding_and_no_records() {
+    for file in [
+        "dir_fault_record_limit_empty.sample",
+        "dir_fault_record_limit_overlap.sample",
+    ] {
+        let bytes = read(file);
+        let d = read_directory(&bytes).unwrap();
+        let mut total = 0;
+        for n in &d.modules[0].nodes {
+            let over = d.findings.iter().any(|f| f.node == Some(n.table_id));
+            let want = if over { 0 } else { n.record_count as usize };
+            assert_eq!(n.records.len(), want, "{file}");
+            assert!(n.record_len.is_some());
+            total += n
+                .records
+                .iter()
+                .map(|r| r.bytes.len().max(1))
+                .sum::<usize>();
+        }
+        assert!(total <= 65536 + 2 * bytes.len(), "{file}");
+    }
+}
+
+#[test]
+fn an_empty_node_with_a_live_count_gives_a_finding() {
+    let d = open("dir_fault_empty_node_live_count.sample");
+    let n = &d.modules[0].nodes[0];
+    assert_eq!((n.record_count, n.data_len, n.live_count), (0, 0, 5));
+    let f: Vec<_> = d.findings.iter().map(|f| (f.kind.name(), f.node)).collect();
+    assert_eq!(f, vec![("live_count_exceeds_records", Some(0x60))]);
+}
+
+#[test]
+fn a_bad_entry_does_not_move_the_positions_after_it() {
+    let d = open("dir_fault_entry_index_range.sample");
+    let n = &d.modules[0].nodes[1];
+    assert_eq!(n.live_count, 2);
+    assert_eq!(n.resolve_logical(1), None);
+    assert_eq!(n.resolve_logical(2), Some(0));
+    let d = open("dir_fault_entry_index_duplicate.sample");
+    let n = &d.modules[0].nodes[1];
+    assert_eq!(n.resolve_logical(1), Some(2));
+    assert_eq!(n.resolve_logical(2), None);
+}
+
+#[test]
+fn bits_without_a_name_do_not_change_a_field_and_are_kept() {
+    let bytes = read("dir_unnamed_bits.sample");
+    let d = read_directory(&bytes).unwrap();
+    let m = &d.modules[0];
+    assert_eq!((m.node_count, m.raw_dword0 >> 27), (2, 0x1F));
+    let n = &m.nodes[0];
+    assert_eq!((n.header_id, n.record_count, n.live_count), (0xC0, 3, 2));
+    assert!(!n.sub_nodes);
+    let p = n.position as usize;
+    assert_eq!(n.raw_dword0.to_le_bytes(), bytes[p..p + 4]);
+    assert_eq!(n.raw_04.to_le_bytes(), bytes[p + 4..p + 8]);
+}
+
+#[test]
+fn the_spec_names_each_refusal_reason_and_finding_kind() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let spec =
+        std::fs::read_to_string(root.join("openspec/specs/image-directory/spec.md")).unwrap();
+    let m = manifest();
+    let reasons = m
+        .iter()
+        .filter(|e| e["type"] == "image")
+        .filter_map(|e| e["status"].strip_prefix("refuse:"));
+    let kinds = m
+        .iter()
+        .filter(|e| e["type"] == "finding")
+        .map(|e| e["kind"].as_str());
+    for name in reasons.chain(kinds) {
+        assert!(spec.contains(&format!("`{name}`")), "{name}");
     }
 }
 

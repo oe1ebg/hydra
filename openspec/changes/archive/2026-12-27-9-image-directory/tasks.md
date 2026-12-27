@@ -13,11 +13,12 @@
 - [x] 3.2 Test modules and nodes, the sub-node flag, header ids, table order and raw values (H8.2, H8.3).
 - [x] 3.3 Test the record length and the empty node (H8.4).
 - [x] 3.4 Test live records, k = 0 and the entry slots after k (H8.5).
-- [x] 3.5 Test stale and empty records and the coverage of every slot (H8.6).
+- [x] 3.5 Test stale, unlisted and empty records and the coverage of every slot (H8.6).
 - [x] 3.6 Test position resolution (H8.7).
 - [x] 3.7 Test each finding kind and the consistent images (H8.8).
 - [x] 3.8 Test truncations, byte flips and the absence of I/O (H8.9).
-- [x] 3.9 Test that the images are synthetic and that CI compares the folder (H8.10).
+- [x] 3.9 Test the record limit, cut record data and the raw data of a faulty node (H8.8).
+- [x] 3.10 Test that the images are synthetic and that CI compares the folder (H8.10).
 
 ## 4. Checks
 

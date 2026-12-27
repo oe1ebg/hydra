@@ -10,7 +10,8 @@ record that a delete left behind would look like a live one. This change reads t
 - It reads the image header, the module table, the module headers, the node tables and the 22-byte node headers.
   It lists each module and node with id, record count, record length and position.
 - The record length is the data length L divided by the record count N, both from the node header.
-- Each record is live, stale or empty, and every byte is kept. Logical and physical positions resolve to records.
+- Each record is live, stale, empty or, in a node with k = 0, unlisted, and every byte is kept. Logical and
+  physical positions resolve to records.
 - An inconsistent directory gives findings, and the rest is still read. The narrow format is reported as not
   supported.
 - An independent Python generator in `conformance/directory/` makes the synthetic images and a MANIFEST.

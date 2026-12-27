@@ -37,16 +37,18 @@ def pattern(seed, n):
     return out
 
 
-def node(nid, n, reclen, live=None, sub=False, hdr_id=None, fill=None, junk=False, raw06=0x20, raw0a=0x00A5A5A5):
-    """One node. live=None gives k = 0 (every record live, no entry table); else the live physical indices in
-    logical order. fill maps a physical index to 'zero', 'ff' or 'stale'."""
+def node(nid, n, reclen, live=None, sub=False, hdr_id=None, fill=None, junk=False, raw06=0x20, raw0a=0x00A5A5A5,
+         bits0=0, bits4=0, table=True):
+    """One node. live=None gives k = 0 (no record is live); else the live physical indices in logical order.
+    The entry table has one slot per record, the live ones first; table=False leaves it out of the image. fill maps a physical index to 'zero', 'ff' or 'stale'. bits0 and bits4 are extra bits, without a
+    name, of the u32 at +0x00 and of the u32 at +0x04."""
     return dict(id=nid, n=n, reclen=reclen, live=live, sub=sub, hdr_id=nid if hdr_id is None else hdr_id,
-                fill=fill or {}, junk=junk, raw06=raw06, raw0a=raw0a)
+                fill=fill or {}, junk=junk, raw06=raw06, raw0a=raw0a, bits0=bits0, bits4=bits4, table=table)
 
 
 def build_node(nd):
-    n, rl, live = nd["n"], nd["reclen"], nd["live"]
-    k = 0 if live is None else len(live)
+    n, rl, live = nd["n"], nd["reclen"], nd["live"] or []
+    k = len(live)
     records = []
     for i in range(n):
         kind = nd["fill"].get(i)
@@ -59,26 +61,27 @@ def build_node(nd):
         records.append(rec)
     data = b"".join(records)
     table = b""
-    entry_off = 0
-    if k > 0:
-        entry_off = NODE_HEADER + len(data)
+    entry_off = NODE_HEADER + len(data)
+    if nd["table"]:
         entries = [(i, i * rl) for i in live] + [(i, i * rl) for i in range(n) if i not in live]
         if nd["junk"]:
             entries = entries[:k] + [(0xBEEF - j, 0xDEAD0000 + j) for j in range(n - k)]
         table = b"".join(u16(i) + u32(o) for i, o in entries)
     head = bytearray(NODE_HEADER)
-    head[4:8] = u32(k)
+    head[4:8] = u32(k | nd["bits4"])
     head[6:10] = u32(nd["raw06"])
     head[10:14] = u32(nd["raw0a"])
     head[14:18] = u32(len(data))
     head[18:22] = u32(entry_off)
     # the header node id sits in the same bits as the table id; a different header id is set here
-    head[0:4] = u32(nd["hdr_id"] | (n << 16) | ((1 << 31) if nd["sub"] else 0))
+    head[0:4] = u32(nd["hdr_id"] | (n << 16) | ((1 << 31) if nd["sub"] else 0) | nd["bits0"])
     return bytes(head) + data + table, dict(records=records, k=k, entry_off=entry_off, table=table)
 
 
 def build_image(mods, seed=1, wide=True, bit0=0, model=b"SYN-DIR-A1", string=b"Synthetic Directory Radio"):
-    """Return (image, layout). mods is a list of dicts: id, nodes, optional addr_order."""
+    """Return (image, layout). mods is a list of dicts: id, nodes, optional addr_order, optional
+    alias (more node table entries, with new ids, that all point at node 0) and optional bits (extra bits of the
+    module header dword 0)."""
     img = bytearray(((i * 131 + seed * 17 + (i >> 8) * 29) & 0xFF) for i in range(HEADER))
     img[2:6] = b"RCDB"
     img[0x0B:0x1B] = model + b"\x00" * (16 - len(model))
@@ -97,13 +100,16 @@ def build_image(mods, seed=1, wide=True, bit0=0, model=b"SYN-DIR-A1", string=b"S
             cur += len(blob)
         data_len = cur
         table = b"".join(u16(nodes[ni]["id"]) + u32(parts[ni][0]) for ni in range(len(nodes)))
+        alias = m.get("alias", 0)
+        table += b"".join(u16(nodes[0]["id"] + 1 + j) + u32(parts[0][0]) for j in range(alias))
+        count = len(nodes) + alias
         head = bytearray(MODULE_HEADER)
-        head[0:4] = u32((m["id"] << 5) | 0x03 | (len(nodes) << 16))
+        head[0:4] = u32((m["id"] << 5) | 0x03 | (count << 16) | m.get("bits", 0))
         head[4:12] = bytes((m["id"] * 19 + j * 7 + 2) & 0xFF for j in range(8))
         head[12:16] = u32(data_len)
         head[16:20] = u32(MODULE_HEADER + data_len)
         body = bytes(head) + b"".join(parts[ni][1] for ni in order) + table
-        lay = dict(id=m["id"], start=pos, data_len=data_len, raw_head=bytes(head[4:12]), count=len(nodes),
+        lay = dict(id=m["id"], start=pos, data_len=data_len, raw_head=bytes(head[4:12]), count=count,
                    ntable=pos + MODULE_HEADER + data_len, nodes=[])
         for ni, nd in enumerate(nodes):
             rel, blob, info = parts[ni]
@@ -149,15 +155,13 @@ def expected_lines(name, layout, skip_modules=(), skip_nodes_of=(), skip_nodes=(
             nd, info = nl["nd"], nl["info"]
             n, rl, k = nd["n"], nd["reclen"], info["k"]
             recs = info["records"]
-            if k == 0:
-                live = list(range(n))
-                logical = [(i + 1, i) for i in live]
-            else:
-                live = list(nd["live"])
-                logical = [(j + 1, p) for j, p in enumerate(live)]
-            stale = [i for i in range(n) if i not in live and classify(recs[i]) == "stale"]
+            live = list(nd["live"] or [])
+            logical = [(j + 1, p) for j, p in enumerate(live)]
+            content = [i for i in range(n) if i not in live and classify(recs[i]) == "stale"]
+            # with k = 0 a record with content is unlisted, not stale
+            stale, unlisted = (content, []) if k > 0 else ([], content)
             empty = [i for i in range(n) if i not in live and classify(recs[i]) == "empty"]
-            slots = info["table"][6 * k:].hex() if k > 0 else "-"
+            slots = info["table"][6 * k:].hex()
             lines.append({
                 "file": name, "type": "node", "module_index": str(mi), "node_index": str(ni),
                 "module_id": str(lay["id"]), "table_id": str(nd["id"]), "header_id": str(nd["hdr_id"]),
@@ -166,7 +170,7 @@ def expected_lines(name, layout, skip_modules=(), skip_nodes_of=(), skip_nodes=(
                 "position": str(nl["start"]), "data_position": str(nl["data"]),
                 "raw_06": "%08x" % nd["raw06"], "raw_0a": "%08x" % nd["raw0a"],
                 "live": ",".join("%d:%d" % lp for lp in logical) if logical else "-",
-                "stale": idx_list(stale), "empty": idx_list(empty), "slots_raw": slots or "-"})
+                "stale": idx_list(stale), "unlisted": idx_list(unlisted), "empty": idx_list(empty), "slots_raw": slots or "-"})
     return lines
 
 
@@ -205,21 +209,25 @@ def build():
     files, lines = {}, []
 
     def add_image(name, img, desc, layout=None, status="ok", findings=(), mods_skip=(), nodes_of_skip=(),
-                  nodes_skip=(), facts=None, with_lines=True):
+                  nodes_skip=(), listed=None):
         assert '"' not in desc and "\\" not in desc
         data = bytes(img)
         files[name] = data
         head = {"file": name, "type": "image", "sha256": hashlib.sha256(data).hexdigest(), "status": status,
-                "module_count": "-", "bit0": "-", "format_flag": "-", "table_position": "-", "description": desc}
+                "module_count": "-", "bit0": "-", "format_flag": "-", "table_position": "-", "listed": "-",
+                "description": desc}
         if len(data) >= HEADER:
             head["module_count"] = str((data[0] >> 1) & 7)
             head["bit0"] = str(data[0] & 1)
             head["format_flag"] = str(data[1] & 1)
             head["table_position"] = str(get32(data, 0xC4))
+        if layout is not None:
+            # the number of nodes that a reader lists for each module that it lists
+            head["listed"] = idx_list([m["count"] for m in layout["modules"]] if listed is None else listed)
         lines.append(head)
         for kind, mod, nid in findings:
             lines.append({"file": name, "type": "finding", "kind": kind, "module": mod, "node": nid})
-        if layout is not None and with_lines:
+        if layout is not None:
             lines.extend(expected_lines(name, layout, mods_skip, nodes_of_skip, nodes_skip))
 
     def ok(name, mods, desc, **kw):
@@ -228,7 +236,7 @@ def build():
 
     # consistent images
     ok("dir_basic.sample", basic_modules(), "two modules, k = 0 nodes and k > 0 nodes, stale and empty records, "
-       "a live record with all bytes 0x00 in a k = 0 node", seed=1)
+       "a blank record in a k = 0 node", seed=1)
     ok("dir_model_a.sample", basic_modules(), "the basic directory with one model text", seed=2,
        model=b"SYN-DIR-A1", string=b"Synthetic Directory Radio A")
     ok("dir_model_b.sample", basic_modules(), "the basic directory with another model text", seed=2,
@@ -252,6 +260,17 @@ def build():
        "the node table order differs from the address order", seed=10)
     ok("dir_live_order.sample", [dict(id=1, nodes=[node(0xB0, 4, 8, live=[3, 2, 1, 0])])],
        "live records in the reverse of the physical order", seed=11)
+    same = {0: "zero", 2: "ff", 3: "zero"}
+    ok("dir_k0_records.sample", [dict(id=1, nodes=[
+        node(0xD0, 3, 8, fill={0: "zero", 1: "ff", 2: "zero"}), node(0xD1, 3, 8), node(0xD2, 4, 8, fill=same),
+        node(0xD3, 3, 8, fill={1: "zero"}, junk=True)])],
+       "k = 0 with full entry tables: blank records, records with content, both, and bad entries", seed=14)
+    ok("dir_k0_same_bytes.sample", [dict(id=1, nodes=[node(0xD8, 4, 8, fill=same)])], "a node with k = 0", seed=15)
+    ok("dir_k1_same_bytes.sample", [dict(id=1, nodes=[node(0xD8, 4, 8, live=[0], fill=same)])],
+       "the same record bytes with k = 1; the live record is blank", seed=15)
+    ok("dir_unnamed_bits.sample", [dict(id=1, bits=0xF800FF00 & ~(0x7FF << 16), nodes=[
+        node(0xC0, 3, 8, live=[2, 0], bits0=0x7800F800, bits4=0xF800), node(0xC1, 2, 8, bits0=0x7800F800, bits4=0xF800)])],
+       "every bit without a name is set beside the 11-bit fields", seed=13)
 
     # not an image, too short, narrow format
     img, lay = build_image(basic_modules(), seed=12)
@@ -264,7 +283,7 @@ def build():
 
     # one image for each finding kind
     def fault(name, kind, desc, patch, module=None, node_id=None, skip_modules=(), skip_nodes_of=(), skip_nodes=(),
-              findings=None, mods=None):
+              findings=None, mods=None, listed=None):
         img, lay = build_image(mods or fault_modules(), seed=20)
         res = patch(img, lay)
         if res is not None:
@@ -272,7 +291,7 @@ def build():
         f = findings if findings is not None else [(kind, "-" if module is None else str(module),
                                                     "-" if node_id is None else str(node_id))]
         add_image(name, img, desc, lay, findings=f, mods_skip=skip_modules, nodes_of_skip=skip_nodes_of,
-                  nodes_skip=skip_nodes)
+                  nodes_skip=skip_nodes, listed=listed)
 
     def p_table_end(img, lay):
         return img + b"\xaa\xbb\xcc"
@@ -284,26 +303,26 @@ def build():
         return img[:-2]
 
     fault("dir_fault_module_table_outside.sample", "module_table_outside", "the module table is cut by 2 bytes",
-          p_table_outside, skip_modules=(1,))
+          p_table_outside, skip_modules=(1,), listed=(2,))
 
     def p_module_outside(img, lay):
         img[lay["modules"][1]["tentry"] + 1:lay["modules"][1]["tentry"] + 5] = u32(len(img))
 
     fault("dir_fault_module_outside.sample", "module_outside_image", "a module starts outside the image",
-          p_module_outside, module=2, skip_modules=(1,))
+          p_module_outside, module=2, skip_modules=(1,), listed=(2,))
 
     def p_ntable_outside(img, lay):
         put32(img, lay["modules"][1]["start"] + 16, 0x0F000000)
 
     fault("dir_fault_node_table_outside.sample", "node_table_outside", "a node table is outside the image",
-          p_ntable_outside, module=2, skip_nodes_of=(1,))
+          p_ntable_outside, module=2, skip_nodes_of=(1,), listed=(2, 0))
 
     def p_node_header_outside(img, lay):
         m = lay["modules"][0]
         put32(img, m["ntable"] + 6 + 2, 0x0F000000)
 
     fault("dir_fault_node_header_outside.sample", "node_header_outside", "a node header is outside the image",
-          p_node_header_outside, module=1, node_id=0x21, skip_nodes=((0, 1),))
+          p_node_header_outside, module=1, node_id=0x21, skip_nodes=((0, 1),), listed=(1, 2))
 
     def p_node_outside_data(img, lay):
         m = lay["modules"][0]
@@ -317,9 +336,11 @@ def build():
 
     def p_data_outside(img, lay):
         nl = lay["modules"][1]["nodes"][1]
-        put32(img, nl["start"] + 14, 3 * 1000)
+        put32(img, nl["start"] + 14, 3 * 20)
+        put32(img, nl["entry_pos"] + 2, 20)
 
-    fault("dir_fault_node_data_outside.sample", "node_data_outside_image", "the record data is outside the image",
+    fault("dir_fault_node_data_outside.sample", "node_data_outside_image",
+          "the record data passes the image end: 2 of 3 records and a part of the third are inside",
           p_data_outside, module=2, node_id=0x31, skip_nodes=((1, 1),))
 
     def p_not_divisible(img, lay):
@@ -366,12 +387,44 @@ def build():
     fault("dir_fault_live_count_exceeds.sample", "live_count_exceeds_records", "k is greater than N", p_k_big,
           module=1, node_id=0x21, skip_nodes=((0, 1),))
 
+    def p_empty_k(img, lay):
+        put32(img, lay["modules"][0]["nodes"][0]["start"] + 4, 5 | (0x20 << 16))
+
+    fault("dir_fault_empty_node_live_count.sample", "live_count_exceeds_records", "N = 0 and L = 0, but k is 5",
+          p_empty_k, module=1, node_id=0x60, skip_nodes=((0, 0),), mods=[dict(id=1, nodes=[node(0x60, 0, 8),
+                                                                                          node(0x61, 2, 8)])])
+
+    def limit_fault(name, desc, nd, alias):
+        """Many node table entries point at one node: together they pass the record limit of the spec."""
+        mods = [dict(id=1, nodes=[nd], alias=alias)]
+        size = len(build_image(mods, seed=20)[0])
+        left, over = 65536 + 2 * size, []
+        for j in range(alias + 1):
+            cost = NODE_HEADER + max(nd["n"], nd["n"] * nd["reclen"])
+            if cost <= left:
+                left -= cost
+            else:
+                over.append(("record_limit", "1", str(nd["id"] + j)))
+        assert over
+        fault(name, None, desc, lambda img, lay: None, findings=over, mods=mods, skip_nodes=((0, 0),))
+
+    limit_fault("dir_fault_record_limit_empty.sample", "many nodes share the same records of zero length",
+                node(0x100, 2047, 0, fill={i: "zero" for i in range(2047)}, table=False), 33)
+    limit_fault("dir_fault_record_limit_overlap.sample", "many nodes share the same record bytes",
+                node(0x100, 1, 2000, table=False), 35)
+
     def p_entry_outside(img, lay):
         nl = lay["modules"][1]["nodes"][1]
         put32(img, nl["start"] + 18, 0x0F000000)
 
     fault("dir_fault_entry_table_outside.sample", "entry_table_outside", "the entry table is outside the image",
           p_entry_outside, module=2, node_id=0x31, skip_nodes=((1, 1),))
+
+    def p_k0_entry_outside(img, lay):
+        put32(img, lay["modules"][0]["nodes"][0]["start"] + 18, 0x0F000000)
+
+    fault("dir_fault_k0_entry_table_outside.sample", "entry_table_outside", "k = 0, the entry table is outside the image",
+          p_k0_entry_outside, module=1, node_id=0x20, skip_nodes=((0, 0),))
 
     def p_entry_range(img, lay):
         nl = lay["modules"][0]["nodes"][1]
