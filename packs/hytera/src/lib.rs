@@ -2,11 +2,14 @@
 //!
 //! Now it holds the USB declaration of the known radios (capability `usb-discovery`) and the vendor file format
 //! (capability `vendor-file`, module `file`) and the directory inside an image (capability `image-directory`,
-//! module `image`). The pack opens no device and sends no frame: the kit's opener
-//! applies the USB declaration when a session starts. Both work on byte buffers only.
+//! module `image`), the layout of an image (capability `layout-resolution`, module `layout`) and the hidden secret
+//! and private ranges (capability `secret-data`, module `secret`). The pack opens no device and sends no frame: the
+//! kit's opener applies the USB declaration when a session starts. All the rest works on byte buffers only.
 
 pub mod file;
 pub mod image;
+pub mod layout;
+pub mod secret;
 
 use std::sync::OnceLock;
 

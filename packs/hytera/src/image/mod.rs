@@ -6,6 +6,7 @@
 //! the record limit bounds the memory and the work for nodes that overlap or have records of zero length.
 
 use std::collections::HashSet;
+use std::fmt;
 
 /// Length of the image header; the module table position sits at its end.
 pub const HEADER_LEN: usize = 0xC8;
@@ -20,6 +21,12 @@ const LIVE_ENTRY: u64 = 6;
 /// The record limit is this value plus twice the image length. Nodes that do not overlap and have records of one
 /// byte or more never reach it.
 const RECORD_LIMIT_BASE: u64 = 0x1_0000;
+
+/// The record limit of an image of `len` bytes. The output of `secret::render` has the same limit for the bytes that
+/// no record holds.
+pub(crate) fn record_limit(len: usize) -> u64 {
+    RECORD_LIMIT_BASE + 2 * len as u64
+}
 
 /// The values of the image header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,12 +134,23 @@ pub enum RecordClass {
 }
 
 /// One record of a node, with its bytes unchanged. It is always a whole record.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Record<'a> {
     /// Physical index, 0-based.
     pub index: usize,
     pub class: RecordClass,
     pub bytes: &'a [u8],
+}
+
+/// The length of the record, never its bytes.
+impl fmt::Debug for Record<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Record")
+            .field("index", &self.index)
+            .field("class", &self.class)
+            .field("bytes", &format_args!("{} bytes", self.bytes.len()))
+            .finish()
+    }
 }
 
 /// A live record: its 1-based logical position and its physical index (0-based).
@@ -143,7 +161,7 @@ pub struct LiveRecord {
 }
 
 /// One node of a module.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Node<'a> {
     /// The id of the module that holds the node (the id of the module table).
     pub module_id: u8,
@@ -182,6 +200,32 @@ pub struct Node<'a> {
     pub data: &'a [u8],
     /// The bytes of the entry slots after the first k (all slots when k = 0), as far as they lie inside the image, unchecked.
     pub entry_slots_raw: &'a [u8],
+}
+
+/// The directory values and the lengths of the data, never record bytes or entry slots. The raw header words are left
+/// out.
+impl fmt::Debug for Node<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Node")
+            .field("module_id", &self.module_id)
+            .field("table_id", &self.table_id)
+            .field("header_id", &self.header_id)
+            .field("record_count", &self.record_count)
+            .field("data_len", &self.data_len)
+            .field("record_len", &self.record_len)
+            .field("sub_nodes", &self.sub_nodes)
+            .field("live_count", &self.live_count)
+            .field("position", &self.position)
+            .field("data_position", &self.data_position)
+            .field("live", &self.live)
+            .field("records", &self.records)
+            .field("data", &format_args!("{} bytes", self.data.len()))
+            .field(
+                "entry_slots_raw",
+                &format_args!("{} bytes", self.entry_slots_raw.len()),
+            )
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> Node<'a> {
@@ -296,7 +340,7 @@ pub fn read_directory(bytes: &[u8]) -> Result<Directory<'_>, DirectoryError> {
             node: None,
         });
     }
-    let mut budget = RECORD_LIMIT_BASE + 2 * len;
+    let mut budget = record_limit(bytes.len());
     let mut seen_modules = HashSet::new();
     if table >= HEADER_LEN as u64 {
         for i in 0..count {

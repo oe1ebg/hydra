@@ -37,12 +37,21 @@ def pattern(seed, n):
     return out
 
 
+def rand_bytes(tag, n):
+    """n deterministic bytes from SHA-256 blocks of the tag: no window of them repeats in an image."""
+    out, c = b"", 0
+    while len(out) < n:
+        out += hashlib.sha256(("%s/%d" % (tag, c)).encode()).digest()
+        c += 1
+    return out[:n]
+
+
 def node(nid, n, reclen, live=None, sub=False, hdr_id=None, fill=None, junk=False, raw06=0x20, raw0a=0x00A5A5A5,
-         bits0=0, bits4=0, table=True):
+         bits0=0, bits4=0, table=True, rnd=None):
     """One node. live=None gives k = 0 (no record is live); else the live physical indices in logical order.
     The entry table has one slot per record, the live ones first; table=False leaves it out of the image. fill maps a physical index to 'zero', 'ff' or 'stale'. bits0 and bits4 are extra bits, without a
-    name, of the u32 at +0x00 and of the u32 at +0x04."""
-    return dict(id=nid, n=n, reclen=reclen, live=live, sub=sub, hdr_id=nid if hdr_id is None else hdr_id,
+    name, of the u32 at +0x00 and of the u32 at +0x04. rnd is a text: the records are then SHA-256 bytes of it."""
+    return dict(rnd=rnd, id=nid, n=n, reclen=reclen, live=live, sub=sub, hdr_id=nid if hdr_id is None else hdr_id,
                 fill=fill or {}, junk=junk, raw06=raw06, raw0a=raw0a, bits0=bits0, bits4=bits4, table=table)
 
 
@@ -56,6 +65,8 @@ def build_node(nd):
             rec = b"\x00" * rl
         elif kind == "ff":
             rec = b"\xff" * rl
+        elif nd["rnd"] is not None:
+            rec = rand_bytes("%s/%d/%d" % (nd["rnd"], nd["id"], i), rl)
         else:
             rec = pattern(nd["id"] + i * 5, rl)
         records.append(rec)
@@ -78,11 +89,14 @@ def build_node(nd):
     return bytes(head) + data + table, dict(records=records, k=k, entry_off=entry_off, table=table)
 
 
-def build_image(mods, seed=1, wide=True, bit0=0, model=b"SYN-DIR-A1", string=b"Synthetic Directory Radio"):
+def build_image(mods, seed=1, wide=True, bit0=0, model=b"SYN-DIR-A1", string=b"Synthetic Directory Radio",
+                rnd_header=False):
     """Return (image, layout). mods is a list of dicts: id, nodes, optional addr_order, optional
     alias (more node table entries, with new ids, that all point at node 0) and optional bits (extra bits of the
     module header dword 0)."""
     img = bytearray(((i * 131 + seed * 17 + (i >> 8) * 29) & 0xFF) for i in range(HEADER))
+    if rnd_header:
+        img = bytearray(rand_bytes("header/%d" % seed, HEADER))
     img[2:6] = b"RCDB"
     img[0x0B:0x1B] = model + b"\x00" * (16 - len(model))
     img[0x3C:0x58] = string + b"\x00" * (28 - len(string))
@@ -126,6 +140,103 @@ def build_image(mods, seed=1, wide=True, bit0=0, model=b"SYN-DIR-A1", string=b"S
     for i, lay in enumerate(layout):
         lay["tentry"] = tpos + 5 * i
     return bytearray(img), dict(modules=layout, table_pos=tpos)
+
+
+# ---- layouts and hidden ranges: the generator's own statement of the declared facts
+
+# layout name: record lengths of nodes 38, 39, the contacts node, node 36 and node 35
+ROWS = {
+    "first_family": (120, 100, (704, 160), 40, 3598),
+    "older_family": (96, 100, (42, 48), 40, 3598),
+    "older_variant_a": (80, 76, (42, 48), 40, 3598),
+    "older_variant_b": (84, 76, (42, 48), 40, 3598),
+}
+VARIANT_OF = {"older_variant_a": "older family", "older_variant_b": "older family"}
+
+# The region tables of the request, row by row. Write them from the request only, never from the pack: a wrong class
+# or status in the pack must show as a difference. A status is "confirmed" only where the request says that the
+# content was checked; "place and length confirmed, content not seen" is unconfirmed.
+WHOLE_ROWS = [
+    ((8,), "password", "confirmed"),  # lock passwords
+    ((114, 115), "key", "confirmed"),  # encryption key settings and keys
+    ((135, 174, 563, 569, 576, 605), "key", "unconfirmed"),  # go with the keys; the meaning of each is unconfirmed
+    ((265,), "identity", "unconfirmed"),  # a short text and what looks like a device address
+    ((85,), "private", "unconfirmed"),  # network block of a repeater
+    ((101, 102, 103), "private", "confirmed"),  # call logs
+    ((104, 105, 107), "private", "confirmed"),  # stored text messages
+    ((166, 167, 168, 169), "private", "unconfirmed"),  # values of one radio, meaning unknown
+    # the owner's approval
+    ((1,), "identity", "unconfirmed"),  # the identity block of the radio
+    ((40,), "identity", "unconfirmed"),  # the radio id
+    ((124,), "private", "unconfirmed"),  # telephone settings
+    ((161,), "private", "unconfirmed"),  # a value that the radio makes at a reset
+    # the owner's decision of 2026-12-27: they can hold copies of hidden values; node 508 in place of its span
+    ((67, 91, 508, 521, 523), "private", "unconfirmed"),
+]
+WHOLE = {n: (cls, st) for ids, cls, st in WHOLE_ROWS for n in ids}
+# node, offset, length, class, status, first family only
+SPANS = [(1, 0x34, 176, "identity", "confirmed", False),  # private text with a copy of the serial number
+         (1, 0x358, 32, "password", "confirmed", True), (1, 0x3C8, 32, "password", "confirmed", True),
+         (84, 0x11, 3, "identity", "unconfirmed", False),  # the radio id (the owner's approval)
+         (799, 0x10, 6, "identity", "confirmed", True)]  # a hardware address
+HEADER_RANGE = (0x5C, 16, "identity", "confirmed")
+# node: (record count, record length) of the synthetic nodes of the secret images
+LISTED = {1: (1, 1024), 40: (1, 76), 84: (1, 32), 161: (1, 32), 174: (3, 52), 265: (2, 44), 508: (1, 80),
+          563: (1, 176), 569: (2, 68), 576: (1, 80), 605: (1, 84), 799: (1, 24), 135: (1, 32)}
+LISTED.update({n: (1, 16 + n % 7) for n in WHOLE if n not in LISTED})
+PLANT = bytes.fromhex("c15a7e90b3d2f4a6e8091b2c3d4e5f60")
+
+
+def deciding(row, tag, counts=(2, 2, 2, 1, 1), lens=None):
+    n38, n39, (cn, cl), n36, n35 = lens or ROWS[row]
+    c = counts
+    return [node(38, c[0], n38, rnd=tag), node(39, c[1], n39, rnd=tag), node(cn, c[2], cl, rnd=tag),
+            node(36, c[3], n36, rnd=tag), node(35, c[4], n35, sub=True, rnd=tag)]
+
+
+def listed_nodes(tag, ids):
+    return [node(i, LISTED[i][0], LISTED[i][1], rnd=tag) for i in ids]
+
+
+def expected_ranges(layout_name, lay, img_len, dlen_over=None):
+    """The hidden ranges of an image that the generator built: (place, module, node, position, length, class, status)."""
+    out = [("header", "-", "-", HEADER_RANGE[0], HEADER_RANGE[1], HEADER_RANGE[2], HEADER_RANGE[3])]
+    for m in lay["modules"]:
+        for nl in m["nodes"]:
+            nd, pos = nl["nd"], nl["data"]
+            nid = nd["id"]
+            ids = (nid, nd["hdr_id"])  # damage can hit one of the two ids, so each of them counts
+            dlen = (dlen_over or {}).get(nid, nd["n"] * nd["reclen"])
+            inside = min(dlen, max(0, img_len - pos))
+
+            def add(off, ln, cls, st):
+                ln = min(ln, max(0, inside - off))
+                if ln > 0:
+                    out.append(("node", str(m["id"]), str(nid), pos + off, ln, cls, st))
+
+            whole = [i for i in WHOLE if i in ids]
+            for i in whole:
+                add(0, inside, *WHOLE[i])
+            span_nodes = [sp for sp in SPANS if sp[0] in ids]
+            if layout_name == "not_known" or ids[0] != ids[1]:
+                if not whole and span_nodes:
+                    add(0, inside, span_nodes[0][3], span_nodes[0][4])
+                continue
+            for _, off, ln, cls, st, first_only in span_nodes:
+                if not first_only or layout_name == "first_family":  # add() cuts the span at the end of the data
+                    add(off, ln, cls, st)
+    return sorted(out, key=lambda r: (r[3], r[4], r[5], r[0], r[1], r[2]))
+
+
+def layout_line(name, layout_name):
+    fnd = {"not_known": "layout_not_known"}.get(layout_name, "layout_variant" if layout_name in VARIANT_OF else "-")
+    return {"file": name, "type": "layout", "layout": layout_name, "finding": fnd,
+            "family": VARIANT_OF.get(layout_name, "-")}
+
+
+def range_lines(name, ranges):
+    return [{"file": name, "type": "range", "place": p, "module": m, "node": n, "position": str(pos),
+             "length": str(ln), "class": c, "status": st} for p, m, n, pos, ln, c, st in ranges]
 
 
 # ---- the expected values
@@ -446,6 +557,118 @@ def build():
 
     fault("dir_fault_entry_offset.sample", "entry_offset_wrong", "an entry offset is not index x record length",
           p_entry_off, module=1, node_id=0x21, skip_nodes=((0, 1),))
+
+    # layouts: one image for each row of the declarations, with nodes of the deciding kind only
+    def layout_image(name, layout_name, desc, mods, **kw):
+        img, lay = build_image(mods, rnd_header=True, **kw)
+        add_image(name, img, desc, lay)
+        lines.append(layout_line(name, layout_name))
+        lines.extend(range_lines(name, expected_ranges(layout_name, lay, len(img))))
+        return img, lay
+
+    for i, row in enumerate(ROWS):
+        layout_image("dir_layout_%s.sample" % row.replace("_family", "").replace("older_variant", "variant")
+                     if row != "older_family" else "dir_layout_older.sample", row,
+                     "the five deciding nodes of the layout " + row, [dict(id=1, nodes=deciding(row, row))], seed=30 + i)
+    layout_image("dir_layout_first_alt.sample", "first_family",
+                 "the first family with other model texts, record counts and a larger image",
+                 [dict(id=1, nodes=deciding("first_family", "alt", counts=(3, 1, 4, 2, 2)) + [node(900, 6, 400, rnd="alt")])],
+                 seed=40, model=b"SYN-DIR-C3", string=b"Synthetic Directory Radio C")
+    layout_image("dir_layout_older_alt.sample", "older_family",
+                 "the older family with other model texts, record counts and a larger image",
+                 [dict(id=1, nodes=deciding("older_family", "alt", counts=(1, 3, 1, 2, 3)) + [node(901, 5, 300, rnd="alt")])],
+                 seed=41, model=b"SYN-DIR-D4", string=b"Synthetic Directory Radio D")
+    f38, f39, (_, _), f36, f35 = ROWS["first_family"]
+    o38 = ROWS["older_family"][0]
+    unknown = [
+        ("dir_layout_unknown_length.sample", "one deciding length is changed",
+         deciding("first_family", "u1", lens=(f38, f39 + 1, (704, 160), f36, f35))),
+        ("dir_layout_unknown_absent.sample", "a deciding node is absent",
+         [n for n in deciding("first_family", "u2") if n["id"] != 36]),
+        ("dir_layout_unknown_both.sample", "node 704 and node 42 are both present",
+         deciding("first_family", "u3") + [node(42, 2, 48, rnd="u3")]),
+        ("dir_layout_unknown_mixed.sample", "lengths from two rows",
+         deciding("first_family", "u4", lens=(o38, f39, (704, 160), f36, f35))),
+        ("dir_layout_unknown_no_length.sample", "node 38 has no record length (N = 0)",
+         [node(38, 0, 8)] + deciding("first_family", "u5")[1:]),
+        ("dir_layout_unknown_node_35.sample", "the record length of node 35 is changed",
+         deciding("first_family", "u6", lens=(f38, f39, (704, 160), f36, f35 - 2))),
+        ("dir_layout_unknown_empty_42.sample", "the first family beside an empty node 42 (N = 0)",
+         deciding("first_family", "u7") + [node(42, 0, 48)]),
+        ("dir_layout_unknown_empty_704.sample", "the older family beside an empty node 704 (N = 0), with node 799",
+         deciding("older_family", "u8") + [node(704, 0, 160), node(799, 1, 24, rnd="u8")]),
+    ]
+    for i, (name, desc, nodes) in enumerate(unknown):
+        layout_image(name, "not_known", desc, [dict(id=1, nodes=nodes)], seed=50 + i)
+
+    # a directory finding does not stop the layout decision
+    img, lay = build_image([dict(id=1, nodes=deciding("first_family", "f1"))], seed=60, rnd_header=True)
+    put32(img, lay["modules"][0]["nodes"][0]["start"] + 4, 5)
+    add_image("dir_fault_layout_with_finding.sample", img,
+              "k is greater than N in node 38, and the layout is still the first family", lay,
+              findings=[("live_count_exceeds_records", "1", "38")], nodes_skip=((0, 0),))
+    lines.append(layout_line("dir_fault_layout_with_finding.sample", "first_family"))
+    lines.extend(range_lines("dir_fault_layout_with_finding.sample",
+                             expected_ranges("first_family", lay, len(img))))
+
+    # hidden ranges
+    every = sorted(LISTED)
+    older_ids = [i for i in every if i not in (605, 265)]
+    layout_image("dir_secret_all_first.sample", "first_family",
+                 "the first family with every kind of hidden region present",
+                 [dict(id=1, nodes=deciding("first_family", "s1") + listed_nodes("s1", every))], seed=70)
+    layout_image("dir_secret_all_older.sample", "older_family",
+                 "the older family with bytes at the first family's password offsets of node 1, and with node 799",
+                 [dict(id=1, nodes=deciding("older_family", "s2") + listed_nodes("s2", older_ids))], seed=71)
+    layout_image("dir_secret_absent.sample", "first_family", "the first family with none of the listed nodes",
+                 [dict(id=1, nodes=deciding("first_family", "s3"))], seed=72)
+    short = {1: (1, 0x100), 508: (1, 0x30), 799: (1, 0x13), 84: (1, 0x13)}
+    layout_image("dir_secret_short.sample", "first_family",
+                 "the first family with nodes that end inside a span or before it",
+                 [dict(id=1, nodes=deciding("first_family", "s4") +
+                       [node(i, short[i][0], short[i][1], rnd="s4") for i in sorted(short)])], seed=73)
+    layout_image("dir_secret_unknown.sample", "not_known",
+                 "a layout that is not known, with the nodes that hold a span and node 40",
+                 [dict(id=1, nodes=[node(38, 2, 119, rnd="s5")] + listed_nodes("s5", [1, 40, 84, 161, 508, 799]))],
+                 seed=74)
+
+    for i, v in enumerate(("a", "b")):
+        layout_image("dir_secret_variant_%s.sample" % v, "older_variant_" + v,
+                     "the older variant %s with the nodes that hold a span" % v.upper(),
+                     [dict(id=1, nodes=deciding("older_variant_" + v, "s8" + v) +
+                           listed_nodes("s8" + v, [1, 84, 508, 799]))], seed=77 + i)
+    layout_image("dir_secret_id_mismatch.sample", "first_family",
+                 "listed nodes whose node table id or node header id is damaged",
+                 [dict(id=1, nodes=deciding("first_family", "s9") + [
+                     node(700, 2, 40, hdr_id=115, rnd="s9"), node(161, 1, 32, hdr_id=701, rnd="s9"),
+                     node(702, 1, 32, hdr_id=84, rnd="s9"), node(508, 1, 80, hdr_id=703, rnd="s9"),
+                     node(705, 1, 24, hdr_id=706, rnd="s9")])], seed=79)
+
+    # cut data of a listed node: the range covers only the bytes inside the image
+    img, lay = build_image([dict(id=1, nodes=deciding("first_family", "s6") + listed_nodes("s6", [135, 1, 508]))],
+                           seed=75, rnd_header=True)
+    cut_node = lay["modules"][0]["nodes"][5]
+    assert cut_node["nd"]["id"] == 135
+    put32(img, cut_node["start"] + 14, 0x7FFFF0)
+    add_image("dir_fault_secret_cut.sample", img, "the record data of node 135 passes the image end", lay,
+              findings=[("node_data_outside_image", "1", "135")], nodes_skip=((0, 5),))
+    lines.append(layout_line("dir_fault_secret_cut.sample", "first_family"))
+    lines.extend(range_lines("dir_fault_secret_cut.sample",
+                             expected_ranges("first_family", lay, len(img), {135: 0x7FFFF0})))
+
+    # a known pattern in regions with no declared meaning: header gaps and record bytes of a node outside the lists
+    img, lay = build_image([dict(id=1, nodes=deciding("first_family", "s7") + [node(700, 3, 48, rnd="s7")] +
+                                 listed_nodes("s7", [1, 135, 508]))], seed=76, rnd_header=True)
+    n700 = lay["modules"][0]["nodes"][5]
+    assert n700["nd"]["id"] == 700
+    places = [0x20, 0x80, n700["data"] + 48 + 8]
+    for at in places:
+        img[at:at + len(PLANT)] = PLANT
+    add_image("dir_secret_planted.sample", img, "a known pattern in regions with no declared meaning", lay)
+    lines.append(layout_line("dir_secret_planted.sample", "first_family"))
+    lines.extend(range_lines("dir_secret_planted.sample", expected_ranges("first_family", lay, len(img))))
+    lines.append({"file": "dir_secret_planted.sample", "type": "planted", "pattern": PLANT.hex(),
+                  "positions": ",".join(str(p) for p in places)})
 
     return files, lines
 

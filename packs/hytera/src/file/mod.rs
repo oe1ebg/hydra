@@ -159,7 +159,7 @@ impl Finding {
 }
 
 /// The fields of a container.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Container {
     /// The container version at 0x14 (2 is the version that is seen; unconfirmed).
     pub version: u32,
@@ -177,13 +177,37 @@ pub struct Container {
     head: Vec<u8>,
 }
 
+/// The lengths of the opaque bytes, never the bytes.
+impl std::fmt::Debug for Container {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Container")
+            .field("version", &self.version)
+            .field("total_size", &self.total_size)
+            .field("section_a", &format_args!("{} bytes", self.section_a.len()))
+            .field("section_b", &format_args!("{} bytes", self.section_b.len()))
+            .field("body_length", &self.body_length)
+            .field("body_offset", &self.body_offset)
+            .finish_non_exhaustive()
+    }
+}
+
 /// A value of the image header: its raw bytes and its text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct HeaderValue {
     /// The raw bytes. Empty when the image is too short for the value.
     pub raw: Vec<u8>,
     /// The text, or `None` when the value is not valid text or the image is too short.
     pub text: Option<String>,
+}
+
+/// The length of the value, never its bytes or its text: the display name sits in the record data.
+impl std::fmt::Debug for HeaderValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeaderValue")
+            .field("raw", &format_args!("{} bytes", self.raw.len()))
+            .field("is_text", &self.text.is_some())
+            .finish()
+    }
 }
 
 /// The four header values that hydra returns. All are unconfirmed. The rest of the header is opaque here.
@@ -250,7 +274,7 @@ fn utf16_value(image: &[u8], offset: usize, length: usize) -> HeaderValue {
 }
 
 /// An opened file.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct VendorFile {
     /// The kind.
     pub kind: Kind,
@@ -264,6 +288,20 @@ pub struct VendorFile {
     pub findings: Vec<Finding>,
     /// The bytes after the body. They are kept on a rebuild.
     pub extra: Vec<u8>,
+}
+
+/// The lengths of the image and of the extra bytes, never the bytes.
+impl std::fmt::Debug for VendorFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VendorFile")
+            .field("kind", &self.kind)
+            .field("container", &self.container)
+            .field("image", &format_args!("{} bytes", self.image.len()))
+            .field("header", &self.header)
+            .field("findings", &self.findings)
+            .field("extra", &format_args!("{} bytes", self.extra.len()))
+            .finish()
+    }
 }
 
 struct Layout {
