@@ -1,5 +1,5 @@
 {
- "schema_version": "1.0.0",
+ "schema_version": "1.1.0",
  "spec_version": "0.1.0",
  "usb": {
   "match": {
@@ -9,7 +9,7 @@
   "interface": 2,
   "endpoint_out": 1,
   "endpoint_in": 129,
-  "in_buffer_size": 1024,
+  "in_buffer_size": 4096,
   "send_timeout_ms": 1000,
   "recv_timeout_ms": 4000,
   "layouts": [
@@ -25,7 +25,7 @@
     ]
    }
   ],
-  "doc": "Vendor id 0x238B. Product id 0x0A11, the first family: one vendor-specific interface, number 2, alternate setting 0, bulk OUT 0x01 and bulk IN 0x81. Its interrupt IN endpoint 0x82 is not declared: the programming link does not use it. Product id 0x0A21 is not listed, so the kit's opener refuses it. The firmware-loader mode has another vendor id and is refused as a device that is not of the vendor. The values in_buffer_size, send_timeout_ms and recv_timeout_ms are not radio facts: the kit schema requires them, and they are the provisional settings of hydra, not confirmed.",
+  "doc": "Vendor id 0x238B. Product id 0x0A11, the first family: one vendor-specific interface, number 2, alternate setting 0, bulk OUT 0x01 and bulk IN 0x81. Its interrupt IN endpoint 0x82 is not declared: the programming link does not use it. Product id 0x0A21 is not listed, so the kit's opener refuses it. The firmware-loader mode has another vendor id and is refused as a device that is not of the vendor. The IN buffer of 4096 bytes holds the largest answer (1532 bytes) with room. The values send_timeout_ms and recv_timeout_ms are not radio facts: the kit schema requires them, and they are the provisional settings of hydra, not confirmed.",
   "evidence": "C",
   "source": [
    "radio"
@@ -33,11 +33,15 @@
  },
  "framings": [
   {
-   "key": "placeholder",
-   "kind": "fixed_size",
-   "size": 1,
-   "doc": "Placeholder: the schema needs one framing. No sequence of this pack sends a frame yet, and the read allowlist is empty.",
-   "evidence": "?",
+   "key": "packet",
+   "kind": "length_prefixed",
+   "length_offset": 8,
+   "length_width": 2,
+   "byte_order": "be",
+   "adjust": 0,
+   "max_length": 1532,
+   "doc": "The outer packet: a 12-byte header whose bytes 8-9 hold the total length (big-endian, header included), then the inner frame. The connect answer is the header only. A length below 12 or above 1532 is refused by the pack's answer check.",
+   "evidence": "C",
    "source": [
     "radio"
    ]
@@ -45,11 +49,81 @@
  ],
  "steps": [
   {
-   "key": "placeholder",
-   "framing": "placeholder",
-   "timeout_ms": 4000,
-   "doc": "Placeholder: the schema needs one step. It sends nothing: no frame is in the read allowlist.",
-   "evidence": "?",
+   "key": "connect",
+   "framing": "packet",
+   "timeout_ms": 3000,
+   "doc": "Connect: the 12-byte connect request; the answer is the 12-byte connect-accepted packet. Design timeout.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "key": "query_block",
+   "framing": "packet",
+   "timeout_ms": 3000,
+   "doc": "Identity query 0x0205 (payload 00): a 40-byte identity block. No resend. Design timeout.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "key": "query_model",
+   "framing": "packet",
+   "timeout_ms": 3000,
+   "doc": "Identity query 0x0203 (payload 00): the model string, 72 bytes. No resend. Design timeout.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "key": "query_string",
+   "framing": "packet",
+   "timeout_ms": 3000,
+   "doc": "Identity query 0x0201 with index 00, 04 or 09: a 72-byte string. No resend. Design timeout.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "key": "enter",
+   "framing": "packet",
+   "timeout_ms": 3000,
+   "doc": "Enter the read mode: 0x01C5 with mode 0 and 16 zero bytes. Design timeout.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "key": "prepare",
+   "framing": "packet",
+   "timeout_ms": 30000,
+   "doc": "Prepare the read: 0x01D3 with 9 zero bytes; the answer holds the stream length and the image size. The radio takes some seconds. Design timeout.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "key": "block",
+   "framing": "packet",
+   "timeout_ms": 3000,
+   "doc": "Block read: 0x01C7 with the fixed selector, a 32-bit address and a 16-bit length (1 to 1500). Design timeout.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "key": "leave",
+   "framing": "packet",
+   "timeout_ms": 3000,
+   "doc": "Leave the read mode: 0x01C6 with payload 00. Design timeout.",
+   "evidence": "E",
    "source": [
     "radio"
    ]
@@ -57,13 +131,1200 @@
  ],
  "sequences": [
   {
-   "key": "placeholder",
+   "key": "identify",
    "kind": "packet",
    "steps": [
-    "placeholder"
+    "connect",
+    "query_block",
+    "query_model",
+    "query_string"
    ],
-   "doc": "Placeholder: the schema needs one sequence. The gate admits no frame for it, because the pack declares no read allowlist.",
-   "evidence": "?",
+   "doc": "Identify the radio: connect, then the identity queries. The read mode is not entered.",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  }
+ ],
+ "prepared_read": {
+  "prepare_step": "prepare",
+  "wait_ms": 30000,
+  "size_offset": 2,
+  "size_width": 4,
+  "size_byte_order": "le",
+  "min_size": 1,
+  "max_size": 16777216,
+  "block_step": "block",
+  "block_size": 1500,
+  "enter_step": "enter",
+  "leave_step": "leave",
+  "block_retry": {
+   "limit": 2,
+   "pause_ms": 50,
+   "window_ms": 50
+  },
+  "doc": "The read of the first family: enter the read mode, prepare, read blocks of 1500 bytes up to the stream length of the prepare answer (accepted from 1 to 16 MiB), then leave. The block read is repeated after a lost or damaged answer, at most twice, 50 ms apart. The wait, the size limits and the repeat are design values that the owner accepted.",
+  "evidence": "E",
+  "source": [
+   "radio"
+  ]
+ },
+ "frame_layouts": [
+  {
+   "kind": "binary",
+   "key": "block_request",
+   "fields": [
+    {
+     "name": "start",
+     "offset": 0,
+     "width": 1,
+     "byte_order": "be"
+    },
+    {
+     "name": "version",
+     "offset": 1,
+     "width": 1,
+     "byte_order": "be"
+    },
+    {
+     "name": "block",
+     "offset": 2,
+     "width": 1,
+     "byte_order": "be"
+    },
+    {
+     "name": "outer_opcode",
+     "offset": 3,
+     "width": 1,
+     "byte_order": "be"
+    },
+    {
+     "name": "source",
+     "offset": 4,
+     "width": 1,
+     "byte_order": "be"
+    },
+    {
+     "name": "destination",
+     "offset": 5,
+     "width": 1,
+     "byte_order": "be"
+    },
+    {
+     "name": "number",
+     "offset": 6,
+     "width": 2,
+     "byte_order": "be"
+    },
+    {
+     "name": "outer_length",
+     "offset": 8,
+     "width": 2,
+     "byte_order": "be"
+    },
+    {
+     "name": "type",
+     "offset": 12,
+     "width": 1,
+     "byte_order": "le"
+    },
+    {
+     "name": "opcode",
+     "offset": 13,
+     "width": 2,
+     "byte_order": "le"
+    },
+    {
+     "name": "payload_length",
+     "offset": 15,
+     "width": 2,
+     "byte_order": "le"
+    },
+    {
+     "name": "selector_head",
+     "offset": 17,
+     "width": 4,
+     "byte_order": "be"
+    },
+    {
+     "name": "selector_tail",
+     "offset": 21,
+     "width": 2,
+     "byte_order": "be"
+    },
+    {
+     "name": "address",
+     "offset": 23,
+     "width": 4,
+     "byte_order": "le"
+    },
+    {
+     "name": "count",
+     "offset": 27,
+     "width": 2,
+     "byte_order": "le"
+    },
+    {
+     "name": "end",
+     "offset": 30,
+     "width": 1,
+     "byte_order": "le"
+    }
+   ],
+   "length": {
+    "field": "outer_length",
+    "adjust": 0
+   },
+   "doc": "The block read request: the outer header, the inner frame with the 12-byte payload (selector, 32-bit address, 16-bit length) and the end byte.",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "kind": "binary",
+   "key": "inner_opcode",
+   "fields": [
+    {
+     "name": "opcode",
+     "offset": 13,
+     "width": 2,
+     "byte_order": "le"
+    }
+   ],
+   "doc": "The inner opcode of a data request, for the deny entries.",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "kind": "binary",
+   "key": "enter_mode",
+   "fields": [
+    {
+     "name": "opcode",
+     "offset": 13,
+     "width": 2,
+     "byte_order": "le"
+    },
+    {
+     "name": "mode",
+     "offset": 17,
+     "width": 1,
+     "byte_order": "le"
+    }
+   ],
+   "doc": "The inner opcode and the mode byte of an enter request, for the deny entries.",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  }
+ ],
+ "read_allowlist": [
+  {
+   "id": "read_connect",
+   "match": {
+    "kind": "literal",
+    "bytes": "7e0000fe20100000000c60e5"
+   },
+   "refinement": "envelope_checksums",
+   "targets": [
+    "0a11",
+    "0a12"
+   ],
+   "doc": "Read allowlist entry connect, pinned over the whole envelope; the refinement checks both checksums. For product id 0x0A12 confirmed on one radio only (unconfirmed).",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "read_query_block",
+   "match": {
+    "kind": "literal",
+    "bytes": "7e01000020100000001433d10205020100002a03"
+   },
+   "refinement": "envelope_checksums",
+   "targets": [
+    "0a11",
+    "0a12"
+   ],
+   "doc": "Read allowlist entry query_block, pinned over the whole envelope; the refinement checks both checksums. For product id 0x0A12 confirmed on one radio only (unconfirmed).",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "read_query_model",
+   "match": {
+    "kind": "literal",
+    "bytes": "7e01000020100000001431d30203020100002c03"
+   },
+   "refinement": "envelope_checksums",
+   "targets": [
+    "0a11",
+    "0a12"
+   ],
+   "doc": "Read allowlist entry query_model, pinned over the whole envelope; the refinement checks both checksums. For product id 0x0A12 confirmed on one radio only (unconfirmed).",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "read_query_string_0",
+   "match": {
+    "kind": "literal",
+    "bytes": "7e0100002010000000142fd50201020100002e03"
+   },
+   "refinement": "envelope_checksums",
+   "targets": [
+    "0a11",
+    "0a12"
+   ],
+   "doc": "Read allowlist entry query_string_0, pinned over the whole envelope; the refinement checks both checksums. For product id 0x0A12 confirmed on one radio only (unconfirmed).",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "read_query_string_4",
+   "match": {
+    "kind": "literal",
+    "bytes": "7e01000020100000001433d10201020100042a03"
+   },
+   "refinement": "envelope_checksums",
+   "targets": [
+    "0a11",
+    "0a12"
+   ],
+   "doc": "Read allowlist entry query_string_4, pinned over the whole envelope; the refinement checks both checksums. For product id 0x0A12 confirmed on one radio only (unconfirmed).",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "read_query_string_9",
+   "match": {
+    "kind": "literal",
+    "bytes": "7e01000020100000001438cc0201020100092503"
+   },
+   "refinement": "envelope_checksums",
+   "targets": [
+    "0a11",
+    "0a12"
+   ],
+   "doc": "Read allowlist entry query_string_9, pinned over the whole envelope; the refinement checks both checksums. For product id 0x0A12 confirmed on one radio only (unconfirmed).",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "read_enter",
+   "match": {
+    "kind": "literal",
+    "bytes": "7e01000020100000002402f102c501110000000000000000000000000000000000005b03"
+   },
+   "refinement": "envelope_checksums",
+   "targets": [
+    "0a11"
+   ],
+   "doc": "Read allowlist entry enter, pinned over the whole envelope; the refinement checks both checksums.",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "read_prepare",
+   "match": {
+    "kind": "literal",
+    "bytes": "7e01000020100000001c08f302d30109000000000000000000005503"
+   },
+   "refinement": "envelope_checksums",
+   "targets": [
+    "0a11"
+   ],
+   "doc": "Read allowlist entry prepare, pinned over the whole envelope; the refinement checks both checksums.",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "read_block",
+   "match": {
+    "kind": "structured",
+    "layout": "block_request",
+    "where": [
+     {
+      "frame_length": [
+       31,
+       31
+      ]
+     },
+     {
+      "field": "start",
+      "equals": 126
+     },
+     {
+      "field": "version",
+      "equals": 1
+     },
+     {
+      "field": "block",
+      "equals": 0
+     },
+     {
+      "field": "outer_opcode",
+      "equals": 0
+     },
+     {
+      "field": "source",
+      "equals": 32
+     },
+     {
+      "field": "destination",
+      "equals": 16
+     },
+     {
+      "field": "number",
+      "equals": 0
+     },
+     {
+      "field": "outer_length",
+      "equals": 31
+     },
+     {
+      "field": "type",
+      "equals": 2
+     },
+     {
+      "field": "opcode",
+      "equals": 455
+     },
+     {
+      "field": "payload_length",
+      "equals": 12
+     },
+     {
+      "field": "selector_head",
+      "equals": 1
+     },
+     {
+      "field": "selector_tail",
+      "equals": 0
+     },
+     {
+      "field": "count",
+      "range": [
+       1,
+       1500
+      ]
+     },
+     {
+      "field": "end",
+      "equals": 3
+     },
+     {
+      "address_range": {
+       "address": "address",
+       "length": "count",
+       "lo": 0,
+       "hi": 4294967295,
+       "bound": "stream_length"
+      }
+     }
+    ]
+   },
+   "refinement": "envelope_checksums",
+   "targets": [
+    "0a11"
+   ],
+   "doc": "Read allowlist entry block, pinned over the whole envelope; the refinement checks both checksums.",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "read_leave",
+   "match": {
+    "kind": "literal",
+    "bytes": "7e010000201000000014f40f02c6010100006a03"
+   },
+   "refinement": "envelope_checksums",
+   "targets": [
+    "0a11"
+   ],
+   "doc": "Read allowlist entry leave, pinned over the whole envelope; the refinement checks both checksums.",
+   "evidence": "C",
+   "source": [
+    "radio"
+   ]
+  }
+ ],
+ "deny": [
+  {
+   "id": "deny_outer_opcode",
+   "match": {
+    "kind": "regex",
+    "pattern": ".{3}[\\x01-\\xfd\\xff].*"
+   },
+   "doc": "Deny: an outer opcode other than connect and data.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_inner_type",
+   "match": {
+    "kind": "regex",
+    "pattern": ".{12}[^\\x02].*"
+   },
+   "doc": "Deny: an inner type other than 0x02 can make the radio transmit.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_answer_opcode",
+   "match": {
+    "kind": "regex",
+    "pattern": ".{14}[\\x80-\\xff].*"
+   },
+   "doc": "Deny: an inner opcode of 0x8000 and above is an answer, never a request.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_no_start",
+   "match": {
+    "kind": "regex",
+    "pattern": "[^\\x7e].*"
+   },
+   "doc": "Deny: bytes without the start byte.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_1",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       1
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter mode 1 reads the password and counts against a lock.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_2",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       2,
+       3
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter modes 2 and 3 write.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_4",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       4
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter mode 4 writes the flash.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_5",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       5
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter mode 5 resets a log.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_6",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       6
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter mode 6 is unknown.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_7",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       7
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter mode 7 resets to the default.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_8",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       8,
+       9
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter modes 8 and 9 write.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_10",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       10,
+       11
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter modes 10 and 11 write a clone.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_12",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       12
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter mode 12 shows unmasked secrets.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_13",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       13
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter mode 13 is the offline log.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_14",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       14
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter mode 14 updates the firmware.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_15",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "one_of": [
+       15
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter mode 15 opens other memory.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_mode_16",
+   "match": {
+    "kind": "structured",
+    "layout": "enter_mode",
+    "where": [
+     {
+      "field": "opcode",
+      "equals": 453
+     },
+     {
+      "field": "mode",
+      "range": [
+       16,
+       255
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: enter modes 16 to 255 are unknown.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_enter_password",
+   "match": {
+    "kind": "regex",
+    "pattern": ".{12}\\x02\\xc5\\x01.{2}\\x00\\x00{0,15}[^\\x00].*"
+   },
+   "doc": "Deny: enter mode 0 with a password byte that is not 0.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_prepare_form",
+   "match": {
+    "kind": "regex",
+    "pattern": ".{12}\\x02\\xd3\\x01.{2}\\x00{0,8}[^\\x00].*"
+   },
+   "doc": "Deny: a prepare frame with a byte that is not 0.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_block_selector",
+   "match": {
+    "kind": "regex",
+    "pattern": ".{12}\\x02\\xc7\\x01.{2}(?:[^\\x00]|.[^\\x00]|.{2}[^\\x00]|.{3}[^\\x01]|.{4}[^\\x00]|.{5}[^\\x00]).*"
+   },
+   "doc": "Deny: a block read with another selector.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_block_short",
+   "match": {
+    "kind": "regex",
+    "pattern": ".{12}\\x02\\xc7\\x01\\x0a\\x00.*"
+   },
+   "doc": "Deny: a block read with a 10-byte payload.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_write",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       456,
+       463,
+       3073,
+       528,
+       526
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: writes the radio.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_flash",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       451,
+       452,
+       737
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: programs or erases the flash.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_mode",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       465
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: changes the mode or the session.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_settings",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       298
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: changes the settings.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_clock",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       1057,
+       241
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: sets the clock.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_host_data",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       2662
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: sends host data to the radio.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_licence",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       531,
+       537,
+       560,
+       561,
+       562,
+       563,
+       564,
+       565,
+       566
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: changes a licence.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_reset",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       2325
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: resets the radio.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_loader",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       837,
+       450,
+       536,
+       544,
+       576,
+       834,
+       835,
+       836,
+       838,
+       839,
+       840,
+       842,
+       843,
+       844,
+       847
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: drives the firmware loader.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_transmit",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       65,
+       67,
+       68,
+       69,
+       70,
+       196,
+       313,
+       1041,
+       1110,
+       1111,
+       1112,
+       2099,
+       2100,
+       2101,
+       2113,
+       2114,
+       2118,
+       2124,
+       2128,
+       2129,
+       2130,
+       2131,
+       2133
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: operates the radio or makes it transmit.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_configure",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       192,
+       202,
+       203,
+       204,
+       223,
+       238,
+       1049,
+       1053,
+       1105,
+       2121,
+       2122,
+       2123,
+       3088,
+       4297,
+       4402,
+       4406,
+       6215,
+       6656,
+       6912
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: disables, configures or keys the radio.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_control_query",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       4,
+       231,
+       237,
+       305,
+       308,
+       309,
+       1104,
+       1106,
+       2820,
+       4295
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: a control query the read does not need.",
+   "evidence": "E",
+   "source": [
+    "radio"
+   ]
+  },
+  {
+   "id": "deny_not_understood",
+   "match": {
+    "kind": "structured",
+    "layout": "inner_opcode",
+    "where": [
+     {
+      "field": "opcode",
+      "one_of": [
+       457,
+       458,
+       459,
+       460,
+       461,
+       464,
+       129,
+       299,
+       540
+      ]
+     }
+    ]
+   },
+   "doc": "Deny: known, but not understood or not wanted.",
+   "evidence": "E",
    "source": [
     "radio"
    ]

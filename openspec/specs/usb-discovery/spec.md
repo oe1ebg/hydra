@@ -103,16 +103,17 @@ Tests: `wrong_endpoints_are_a_layout_mismatch`, `a_missing_interface_is_a_layout
 - **THEN** the open fails with a layout mismatch and no claim or transfer is made
 
 ### Requirement: H2.7 No frame
-This capability SHALL NOT add a way to send a frame (safety rule S1). The pack's code SHALL make no USB transfer
-of its own and SHALL NOT call a device outside the kit's opener and gate. It SHALL add no entry to the read
-allowlist and SHALL NOT change the gate. Every later frame SHALL go through the rigpack gate.
+This capability SHALL NOT add a way to send a frame (safety rule S1), SHALL make no USB transfer of its own and SHALL add no allowlist entry of its own. The write set stays empty and the read allowlist holds exactly the approved entries of `read-gate`. Every later frame SHALL go through the rigpack gate.
 
-Tests: `the_pack_source_makes_no_transfer_of_its_own`, `the_read_allowlist_stays_empty`; every test of this
-capability ends with no OUT transfer in the fake USB.
+Tests: `the_pack_source_makes_no_transfer_of_its_own`, `the_write_set_is_empty_and_the_allowlist_holds_the_approved_entries`
 
 #### Scenario: No transfer
 - **WHEN** any session of this capability opens or is refused
 - **THEN** the fake USB records no OUT transfer
+
+#### Scenario: Pinned allowlist
+- **WHEN** an allowlist entry is added or removed, or the write set gains an entry
+- **THEN** the replacing test fails
 
 ### Requirement: H2.8 Hosts and checks
 Linux and macOS SHALL be the supported hosts. Windows is out of scope. The tests of this capability SHALL use the

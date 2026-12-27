@@ -1,14 +1,17 @@
 //! The Hytera pack. Each capability arrives with its OpenSpec change (openspec/project.md).
 //!
-//! Now it holds the USB declaration of the known radios (capability `usb-discovery`) and the vendor file format
-//! (capability `vendor-file`, module `file`) and the directory inside an image (capability `image-directory`,
-//! module `image`), the layout of an image (capability `layout-resolution`, module `layout`) and the hidden secret
-//! and private ranges (capability `secret-data`, module `secret`). The pack opens no device and sends no frame: the
-//! kit's opener applies the USB declaration when a session starts. All the rest works on byte buffers only.
+//! Now it holds the USB declaration of the known radios (capability `usb-discovery`), the vendor file format
+//! (capability `vendor-file`, module `file`), the directory inside an image (capability `image-directory`,
+//! module `image`), the layout of an image (capability `layout-resolution`, module `layout`), the hidden secret
+//! and private ranges (capability `secret-data`, module `secret`) and the frame layers and the read allowlist of
+//! the read path (capabilities `frame-protocol` and `read-gate`, module `proto`). The pack opens no device and
+//! sends no frame itself: the kit's opener applies the USB declaration when a session starts, and every frame
+//! goes through the kit's gate. The other modules work on byte buffers only.
 
 pub mod file;
 pub mod image;
 pub mod layout;
+pub mod proto;
 pub mod secret;
 
 use std::sync::OnceLock;
