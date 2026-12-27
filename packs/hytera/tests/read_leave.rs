@@ -96,3 +96,297 @@ fn the_proto_module_has_no_session_loop_of_its_own() {
 fn a_lost_enter_answer_tells_the_user_to_switch_the_radio_off_and_on() {
     assert!(proto::LOST_ENTER_HINT.contains("off and on"));
 }
+
+// The declared read, run through the kit's prepared-read machine with the pack's hooks and the fake radio. The
+// kit's session core sends the leave frame after a failure; it is outside the pack, so these tests check what the
+// pack gives it: the mode the machine reports, the leave frame and the leave-answer check.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use hydra_pack::proto::{AnswerChecker, Step};
+use rigpack_proto::{
+    Action, AnswerError as KitError, Machine, Mode, Outcome, PreparedHooks, PreparedRead, Reason,
+};
+use support::{opcode_of, Fail, FakeRadio, STREAM_LENGTH};
+
+struct Hooks(Rc<RefCell<AnswerChecker>>);
+
+fn kit_error(e: proto::AnswerError) -> KitError {
+    if e.may_retry() {
+        KitError::Checksum
+    } else {
+        KitError::Unexpected
+    }
+}
+
+impl PreparedHooks for Hooks {
+    fn prepare_frame(&self) -> Vec<u8> {
+        proto::data_request(0x01D3, &[0; 9])
+    }
+    fn prepare_answer(&self, frame: &[u8]) -> Result<Vec<u8>, KitError> {
+        self.0.borrow_mut().check(frame).map_err(kit_error)
+    }
+    fn block_frame(&self, address: u32, length: usize) -> Vec<u8> {
+        proto::block_request(address, length as u16)
+    }
+    fn block_answer(&self, _: u32, _: usize, frame: &[u8]) -> Result<Vec<u8>, KitError> {
+        let payload = self.0.borrow_mut().check(frame).map_err(kit_error)?;
+        Ok(payload[13..].to_vec())
+    }
+    fn enter_frame(&self) -> Option<Vec<u8>> {
+        Some(proto::data_request(0x01C5, &[0; 17]))
+    }
+    fn enter_answer(&self, frame: &[u8]) -> Result<(), KitError> {
+        self.0
+            .borrow_mut()
+            .check(frame)
+            .map(|_| ())
+            .map_err(kit_error)
+    }
+    fn leave_frame(&self) -> Option<Vec<u8>> {
+        Some(proto::data_request(0x01C6, &[0]))
+    }
+    fn leave_answer(&self, frame: &[u8]) -> Result<(), KitError> {
+        let mut checker = AnswerChecker::new();
+        checker.expect(Step::Leave, &proto::data_request(0x01C6, &[0]));
+        checker.check(frame).map(|_| ()).map_err(kit_error)
+    }
+}
+
+type Checker = Rc<RefCell<AnswerChecker>>;
+
+fn machine() -> (PreparedRead<Hooks>, Checker) {
+    let protocol = rigpack_proto::Protocol::from_spec(spec()).unwrap();
+    let checker = Rc::new(RefCell::new(AnswerChecker::new()));
+    (
+        PreparedRead::read(&protocol, Hooks(checker.clone())).unwrap(),
+        checker,
+    )
+}
+
+fn step_of(request: &[u8]) -> Step {
+    match opcode_of(request) {
+        0x01C5 => Step::Enter,
+        0x01D3 => Step::Prepare,
+        0x01C7 => Step::Block,
+        _ => Step::Leave,
+    }
+}
+
+struct Ran {
+    sent: Vec<u8>,
+    end: Action,
+}
+
+impl Ran {
+    fn blocks(&self) -> usize {
+        self.sent.iter().filter(|o| **o == 0xC7).count()
+    }
+    fn failure(&self) -> (Reason, String) {
+        match &self.end {
+            Action::Failed(f) => (f.reason, f.step.clone()),
+            other => panic!("not failed: {other:?}"),
+        }
+    }
+}
+
+/// Run the machine to its end against the fake radio. The first `drop_blocks` block answers are lost.
+fn drive(
+    m: &mut PreparedRead<Hooks>,
+    checker: &Checker,
+    radio: &mut FakeRadio,
+    drop_blocks: usize,
+) -> Ran {
+    let mut dropped = 0;
+    let (mut now, mut deadline) = (0u64, 0u64);
+    let mut sent = Vec::new();
+    let mut actions = m.start(now);
+    for _ in 0..200 {
+        let mut request = None;
+        for a in actions {
+            match a {
+                Action::Send(f) => request = Some(f),
+                Action::Wait(d) => deadline = d,
+                Action::Done(_) | Action::Failed(_) => return Ran { sent, end: a },
+                _ => {}
+            }
+        }
+        let f = request.expect("the machine sends or ends");
+        sent.push((opcode_of(&f) & 0xFF) as u8);
+        checker.borrow_mut().expect(step_of(&f), &f);
+        let mut transfers = radio.respond(&f);
+        if opcode_of(&f) == 0x01C7 && dropped < drop_blocks {
+            dropped += 1;
+            transfers.clear();
+        }
+        if radio.disconnected {
+            actions = m.disconnected();
+            continue;
+        }
+        now += 1;
+        let mut next = Vec::new();
+        for t in transfers.iter().filter(|t| !t.is_empty()) {
+            next.extend(m.feed(t, now));
+        }
+        if !next
+            .iter()
+            .any(|a| matches!(a, Action::Send(_) | Action::Done(_) | Action::Failed(_)))
+        {
+            now = deadline;
+            next = m.tick(now);
+        }
+        actions = next;
+    }
+    panic!("the run does not end");
+}
+
+/// The leave frame that the kit's session core would send now, and what the radio answers to it.
+fn leave_exchange(m: &PreparedRead<Hooks>, radio: &mut FakeRadio) -> Vec<Vec<u8>> {
+    let leave = m.leave_frame().expect("the pack declares a leave frame");
+    assert_eq!(leave.step, "leave");
+    assert_eq!(leave.timeout_ms, 3000);
+    assert_eq!(opcode_of(&leave.frame), 0x01C6);
+    radio.respond(&leave.frame)
+}
+
+// REQ-16
+#[test]
+fn a_good_read_returns_the_stream_and_leaves_once() {
+    let (mut m, c) = machine();
+    let mut radio = FakeRadio::good();
+    let ran = drive(&mut m, &c, &mut radio, 0);
+    let Action::Done(Outcome::Image(image)) = &ran.end else {
+        panic!("{:?}", ran.end)
+    };
+    assert_eq!(image.len(), STREAM_LENGTH as usize);
+    assert_eq!(image[..], radio.stream[..]);
+    assert_eq!(radio.leaves(), 1);
+    assert_eq!(m.mode(), Mode::Left);
+}
+
+// REQ-8
+#[test]
+fn a_silent_step_is_a_timeout_that_names_its_step() {
+    for (opcode, step) in [(0x01C5, "enter"), (0x01D3, "prepare"), (0x01C7, "block")] {
+        let (mut m, c) = machine();
+        let mut radio = FakeRadio::failing(opcode, Fail::Silent);
+        let ran = drive(&mut m, &c, &mut radio, 0);
+        assert_eq!(ran.failure(), (Reason::Timeout, step.to_string()));
+    }
+}
+
+// REQ-8
+#[test]
+fn a_block_that_fails_twice_and_then_answers_is_read() {
+    let (mut m, c) = machine();
+    let mut radio = FakeRadio::good();
+    let ran = drive(&mut m, &c, &mut radio, 2);
+    assert!(
+        matches!(ran.end, Action::Done(Outcome::Image(_))),
+        "{:?}",
+        ran.end
+    );
+    // the first block: two lost, one answered; the second block: one
+    assert_eq!(ran.blocks(), 4);
+}
+
+// REQ-8
+#[test]
+fn a_block_that_fails_three_times_ends_after_exactly_three_attempts() {
+    let (mut m, c) = machine();
+    let mut radio = FakeRadio::good();
+    let ran = drive(&mut m, &c, &mut radio, 3);
+    assert_eq!(ran.failure(), (Reason::Timeout, "block".to_string()));
+    assert_eq!(ran.blocks(), 3);
+}
+
+// REQ-8
+#[test]
+fn a_damaged_block_answer_is_repeated_at_most_twice() {
+    let (mut m, c) = machine();
+    let mut radio = FakeRadio::failing(0x01C7, Fail::OuterChecksum);
+    let ran = drive(&mut m, &c, &mut radio, 0);
+    assert_eq!(ran.failure(), (Reason::Checksum, "block".to_string()));
+    assert_eq!(ran.blocks(), 3);
+}
+
+// REQ-8
+#[test]
+fn a_status_error_and_a_late_answer_are_not_repeated() {
+    for mode in [Fail::Status(1), Fail::WrongOpcode, Fail::NotSupported] {
+        let (mut m, c) = machine();
+        let mut radio = FakeRadio::failing(0x01C7, mode);
+        let ran = drive(&mut m, &c, &mut radio, 0);
+        assert!(matches!(ran.end, Action::Failed(_)), "{mode:?}");
+        assert_eq!(ran.blocks(), 1, "{mode:?}");
+    }
+}
+
+// REQ-16
+#[test]
+fn after_a_failure_past_the_enter_the_machine_asks_for_one_leave() {
+    let cases = [
+        (0x01D3, Fail::Silent),
+        (0x01D3, Fail::Status(1)),
+        (0x01C7, Fail::Silent),
+        (0x01C7, Fail::Status(1)),
+        (0x01C7, Fail::InnerChecksum),
+        (0x01C7, Fail::WrongNumber(9)),
+    ];
+    for (opcode, mode) in cases {
+        let (mut m, c) = machine();
+        let mut radio = FakeRadio::failing(opcode, mode);
+        let ran = drive(&mut m, &c, &mut radio, 0);
+        assert!(
+            matches!(ran.end, Action::Failed(_)),
+            "{opcode:#06x} {mode:?}"
+        );
+        assert_eq!(m.mode(), Mode::Entered, "{opcode:#06x} {mode:?}");
+        let answers = leave_exchange(&m, &mut radio);
+        assert_eq!(radio.leaves(), 1, "{opcode:#06x} {mode:?}");
+        assert!(answers.iter().any(|a| m.accepts_leave_answer(a)));
+    }
+}
+
+// REQ-16
+#[test]
+fn a_failed_or_lost_enter_asks_for_no_leave() {
+    for mode in [Fail::LostEnter, Fail::Status(1), Fail::OuterChecksum] {
+        let (mut m, c) = machine();
+        let mut radio = FakeRadio::failing(0x01C5, mode);
+        let ran = drive(&mut m, &c, &mut radio, 0);
+        assert!(matches!(ran.end, Action::Failed(_)), "{mode:?}");
+        assert_eq!(m.mode(), Mode::NotEntered, "{mode:?}");
+        assert_eq!(radio.leaves(), 0);
+    }
+}
+
+// REQ-16
+#[test]
+fn a_late_block_answer_before_the_leave_answer_is_not_taken_for_it() {
+    let (mut m, c) = machine();
+    let mut radio = FakeRadio::failing(0x01C6, Fail::LateBeforeLeave);
+    let ran = drive(&mut m, &c, &mut radio, 3);
+    assert!(matches!(ran.end, Action::Failed(_)));
+    let answers = leave_exchange(&m, &mut radio);
+    assert_eq!(answers.len(), 2);
+    assert!(
+        !m.accepts_leave_answer(&answers[0]),
+        "the late block answer"
+    );
+    assert!(m.accepts_leave_answer(&answers[1]), "the leave answer");
+}
+
+// REQ-16
+#[test]
+fn a_disconnect_ends_the_run_and_the_leave_attempt_gets_no_answer() {
+    let (mut m, c) = machine();
+    let mut radio = FakeRadio::failing(0x01C7, Fail::Disconnect);
+    let ran = drive(&mut m, &c, &mut radio, 0);
+    assert_eq!(ran.failure(), (Reason::Disconnected, "block".to_string()));
+    assert_eq!(m.mode(), Mode::Entered);
+    // one attempt: the radio is gone, so nothing comes back and nothing is recorded as received
+    assert!(leave_exchange(&m, &mut radio).is_empty());
+    assert_eq!(radio.leaves(), 0);
+}

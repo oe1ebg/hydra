@@ -93,15 +93,37 @@ impl std::error::Error for AnswerError {}
 
 /// Assembles one answer from IN transfers by the outer length. A transfer of 0 bytes is skipped. A length outside
 /// 12 to 1532 is refused at the header, and bytes behind the frame are an error and are dropped.
+///
+/// An assembler that knows the step of the pending request names it in its errors, so that a bad enter answer gets
+/// the hint of a lost enter answer.
 #[derive(Debug, Default)]
 pub struct Assembler {
     buffer: Vec<u8>,
+    step: Option<Step>,
 }
 
 impl Assembler {
-    /// An empty assembler.
+    /// An empty assembler with no step.
     pub fn new() -> Assembler {
         Assembler::default()
+    }
+
+    /// An empty assembler for the answer of `step`.
+    pub fn for_step(step: Step) -> Assembler {
+        Assembler {
+            buffer: Vec::new(),
+            step: Some(step),
+        }
+    }
+
+    /// Set the step whose answer is assembled next. The bytes already held are kept.
+    pub fn set_step(&mut self, step: Step) {
+        self.step = Some(step);
+    }
+
+    /// The step whose answer is assembled, when it is known.
+    pub fn step(&self) -> Option<Step> {
+        self.step
     }
 
     /// Add one IN transfer. `Ok(Some(frame))` when the frame is complete, `Ok(None)` while bytes are missing.
@@ -117,7 +139,7 @@ impl Assembler {
         if !(MIN_FRAME..=MAX_FRAME).contains(&length) {
             self.buffer.clear();
             return Err(AnswerError::new(
-                None,
+                self.step,
                 "outer-length",
                 "the outer length is outside 12 to 1532",
             ));
@@ -125,7 +147,7 @@ impl Assembler {
         if self.buffer.len() > length {
             self.buffer.clear();
             return Err(AnswerError::new(
-                None,
+                self.step,
                 "extra-bytes",
                 "bytes follow the end of the frame",
             ));
@@ -441,4 +463,46 @@ fn form_checks(p: Pending, payload: &[u8]) -> Result<(), AnswerError> {
         _ => return Err(length("no answer form is known for the request")),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A synthetic outer header whose length field is `length`.
+    fn header(length: u16) -> Vec<u8> {
+        let mut h = vec![START, VERSION_ANSWER, 0, DATA, RADIO, HOST, 0, 1];
+        h.extend_from_slice(&length.to_be_bytes());
+        h
+    }
+
+    #[test]
+    fn assembler_errors_of_the_enter_step_carry_the_hint() {
+        let err = Assembler::for_step(Step::Enter)
+            .push(&header(4))
+            .unwrap_err();
+        assert_eq!(err.check(), "outer-length");
+        assert_eq!(err.step(), Some(Step::Enter));
+        assert!(err.to_string().contains(super::super::LOST_ENTER_HINT));
+
+        let mut a = Assembler::new();
+        a.set_step(Step::Enter);
+        let mut bytes = header(12);
+        bytes.extend_from_slice(&[0, 0, 0xAA]);
+        let err = a.push(&bytes).unwrap_err();
+        assert_eq!(err.check(), "extra-bytes");
+        assert!(err.to_string().contains(super::super::LOST_ENTER_HINT));
+    }
+
+    #[test]
+    fn assembler_errors_of_other_steps_have_no_hint() {
+        let err = Assembler::new().push(&header(4)).unwrap_err();
+        assert_eq!(err.step(), None);
+        assert!(!err.to_string().contains(super::super::LOST_ENTER_HINT));
+        let err = Assembler::for_step(Step::Leave)
+            .push(&header(4))
+            .unwrap_err();
+        assert_eq!(err.step(), Some(Step::Leave));
+        assert!(!err.to_string().contains(super::super::LOST_ENTER_HINT));
+    }
 }
