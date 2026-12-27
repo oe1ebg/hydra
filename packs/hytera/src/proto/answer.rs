@@ -11,6 +11,8 @@ use super::{Step, MAX_FRAME, MIN_FRAME};
 
 /// The answer opcode of "not supported".
 const NOT_SUPPORTED: u16 = 0xF001;
+/// The inner opcode of the leave request.
+const LEAVE: u16 = 0x01C6;
 /// The largest stream length of a prepare answer (16 MiB).
 const MAX_STREAM: u32 = 16 << 20;
 /// The largest image size of a prepare answer (64 MiB).
@@ -219,8 +221,12 @@ impl AnswerChecker {
             self.pending = None;
             return Ok(Vec::new());
         }
+        // The number of the leave answer is not checked, and it does not move the last number.
+        let leave = p.opcode == Some(LEAVE);
         let number = u16::from_be_bytes([frame[6], frame[7]]);
-        self.number(number).map_err(|(c, d)| err(c, d))?;
+        if !leave {
+            self.number(number).map_err(|(c, d)| err(c, d))?;
+        }
         let inner = &frame[MIN_FRAME..];
         let (opcode, payload) = inner_checks(inner).map_err(|(c, d)| err(c, d))?;
         let Some(want) = p.opcode else {
@@ -239,8 +245,10 @@ impl AnswerChecker {
             ));
         }
         form_checks(p, payload).map_err(|e| AnswerError { step, ..e })?;
-        self.last = number;
-        self.sent = 0;
+        if !leave {
+            self.last = number;
+            self.sent = 0;
+        }
         self.pending = None;
         Ok(payload.to_vec())
     }
@@ -356,7 +364,10 @@ fn form_checks(p: Pending, payload: &[u8]) -> Result<(), AnswerError> {
         |i: usize| u32::from_le_bytes([payload[i], payload[i + 1], payload[i + 2], payload[i + 3]]);
     let status = payload.first().copied();
     match p.opcode.unwrap_or_default() {
-        0x01C6 => {
+        LEAVE => {
+            if let Some(s) = status.filter(|s| *s != 0) {
+                return Err(status_error(s, p.step));
+            }
             if payload != [0] {
                 return Err(length("the leave answer is not the byte 00"));
             }

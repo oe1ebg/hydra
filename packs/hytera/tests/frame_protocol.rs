@@ -359,10 +359,10 @@ fn the_declared_in_buffer_size_is_4096() {
     assert_eq!(usb["in_buffer_size"], 4096);
 }
 
-/// One more leave request is sent, then an answer with number `n` arrives.
+/// One more enter request is sent, then an answer with number `n` arrives.
 fn numbered(c: &mut AnswerChecker, n: u16) -> Result<(), String> {
-    c.expect(Step::Leave, &pending_request(Step::Leave));
-    c.check(&answer(0x01C6, &[0], n))
+    c.expect(Step::Enter, &pending_request(Step::Enter));
+    c.check(&answer(0x01C5, &[0, 0, 0, 0], n))
         .map(|_| ())
         .map_err(|e| e.check().to_string())
 }
@@ -382,12 +382,26 @@ fn packet_numbers_follow_the_window() {
     }
     // a retry after a lost answer: two requests, one answer with a gap in the numbers
     let mut c = connected();
-    c.expect(Step::Leave, &pending_request(Step::Leave));
+    c.expect(Step::Enter, &pending_request(Step::Enter));
     assert_eq!(numbered(&mut c, 2), Ok(()));
     // L is 2 now
     assert_eq!(numbered(&mut c, 2).unwrap_err(), "number-repeated");
     assert_eq!(numbered(&mut c, 1).unwrap_err(), "number-repeated");
     assert_eq!(numbered(&mut c, 9).unwrap_err(), "number");
+}
+
+// REQ-5, REQ-6
+#[test]
+fn the_leave_answer_number_is_not_checked_and_its_status_error_names_the_status() {
+    let mut c = AnswerChecker::with_last_number(9);
+    c.expect(Step::Leave, &pending_request(Step::Leave));
+    assert!(c.check(&answer(0x01C6, &[0], 2)).is_ok());
+    c.expect(Step::Leave, &pending_request(Step::Leave));
+    let e = c.check(&answer(0x01C6, &[1], 2)).unwrap_err();
+    assert_eq!(
+        (e.check(), e.status(), e.step()),
+        ("status", Some(1), Some(Step::Leave))
+    );
 }
 
 // REQ-6

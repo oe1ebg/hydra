@@ -179,7 +179,7 @@ def build():
     bad("echo_length", "length", answer(0x01C7, bytes(echo)))
     bad("enter_n_disagrees", "length",
         answer(0x01C5, bytes([0, 0]) + struct.pack("<H", 186) + synthetic_data(185, 2)))
-    bad("leave_wrong_byte", "length", answer(0x01C6, b"\x01"))
+    bad("leave_wrong_byte", "length", answer(0x01C6, b"\x00\x00"))
     for op in (0x10, 0xFC, 0xFB, 0xFA):
         bad("outer_opcode_%02X" % op, "outer-opcode", outer_packet(4, op, RADIO, HOST, 1, inner_frame(0x81C7, payload)))
 
