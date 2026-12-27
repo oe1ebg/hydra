@@ -176,7 +176,10 @@ impl Node {
         if n == 0 {
             return None;
         }
-        self.live.get(n - 1).map(|l| l.physical)
+        self.live
+            .iter()
+            .find(|l| l.logical == n)
+            .map(|l| l.physical)
     }
 
     /// The record of the 1-based physical slot `s`; none for 0 and out of range.
@@ -382,7 +385,6 @@ fn read_node(
     };
     if start + NODE_HEADER_LEN > data_end {
         find(FindingKind::NodeOutsideModuleData);
-        return None;
     }
     let dword0 = u32_at(head, 0)?;
     let raw_04 = u32_at(head, 4)?;
@@ -428,9 +430,9 @@ fn read_node(
     node.record_len = Some(rl);
     let rl64 = u64::from(rl);
     let n64 = u64::from(n);
-    let mut live_idx: Vec<usize> = Vec::new();
+    let mut live_idx: Vec<(usize, usize)> = Vec::new();
     if k == 0 {
-        live_idx = (0..n as usize).collect();
+        live_idx = (0..n as usize).map(|i| (i + 1, i)).collect();
     } else if k > n {
         find(FindingKind::LiveCountExceedsRecords);
     } else {
@@ -456,7 +458,7 @@ fn read_node(
                     if u64::from(o) != idx * rl64 {
                         off = true;
                     }
-                    live_idx.push(idx as usize);
+                    live_idx.push((e as usize + 1, idx as usize));
                 }
             }
             for (flag, kind) in [
@@ -479,13 +481,12 @@ fn read_node(
     }
     node.live = live_idx
         .iter()
-        .enumerate()
-        .map(|(i, &p)| LiveRecord {
-            logical: i + 1,
+        .map(|&(l, p)| LiveRecord {
+            logical: l,
             physical: p,
         })
         .collect();
-    let live_set: HashSet<usize> = live_idx.into_iter().collect();
+    let live_set: HashSet<usize> = live_idx.into_iter().map(|(_, p)| p).collect();
     for i in 0..n64 {
         let b = slice_at(bytes, data_pos + i * rl64, rl64)?.to_vec();
         let class = if live_set.contains(&(i as usize)) {

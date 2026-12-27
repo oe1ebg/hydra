@@ -307,11 +307,13 @@ def build():
 
     def p_node_outside_data(img, lay):
         m = lay["modules"][0]
-        put32(img, m["ntable"] + 6 + 2, m["data_len"] - 10)
+        n1 = m["nodes"][1]
+        m["data_len"] = n1["start"] - m["start"] - MODULE_HEADER + 10
+        put32(img, m["start"] + 12, m["data_len"])
 
     fault("dir_fault_node_outside_module.sample", "node_outside_module_data",
           "a node starts too near the end of the node data of its module", p_node_outside_data, module=1,
-          node_id=0x21, skip_nodes=((0, 1),))
+          node_id=0x21)
 
     def p_data_outside(img, lay):
         nl = lay["modules"][1]["nodes"][1]
