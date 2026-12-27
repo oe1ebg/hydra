@@ -8,7 +8,7 @@
 use rigpack_io::{Clock, Driver, DriverError, DriverOptions, PacketOpener};
 use rigpack_proto::write_policy::ApprovedImage;
 use rigpack_proto::{DriverPack, Identity, Machine, ModelAccess, ProtoError, Session};
-use rigpack_spec::Region;
+use rigpack_spec::{Region, Spec};
 
 use super::gate::HyteraGate;
 
@@ -20,19 +20,24 @@ fn not_in_this_change(step: &str) -> ProtoError {
     }
 }
 
+/// The model access of `model` in `spec`. Every model, whatever its status (a verified one too), has neither the
+/// read nor the write allowance: the status is kept, and the two allowances are the literal `false`, never derived
+/// from the status.
+fn access_for(spec: &Spec, model: &str) -> ModelAccess {
+    ModelAccess {
+        status: spec.model_status(model),
+        read: false,
+        write: false,
+    }
+}
+
 impl DriverPack for HyteraGate {
     fn identity(_image: &[u8]) -> Option<Identity> {
         None
     }
 
-    /// Every model, whatever its status (a verified one too), has neither the read nor the write allowance: the
-    /// status is kept, and the two allowances are the literal `false`, never derived from the status.
     fn model_access(model: &str) -> ModelAccess {
-        ModelAccess {
-            status: crate::spec().model_status(model),
-            read: false,
-            write: false,
-        }
+        access_for(crate::spec(), model)
     }
 
     fn read_machine(_identity: &Identity) -> rigpack_proto::Result<Box<dyn Machine>> {
@@ -79,6 +84,7 @@ pub(crate) fn run_identify(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rigpack_spec::ModelStatus;
 
     fn identity(model: &str) -> Identity {
         Identity {
@@ -117,6 +123,48 @@ mod tests {
             let access = HyteraGate::model_access(p.prefix);
             assert!(!access.read && !access.write);
         }
+    }
+
+    /// The pack's spec with a synthetic version dictionary that lists one verified and one unverified model.
+    fn spec_with_models() -> Spec {
+        let mut version: serde_json::Value =
+            serde_json::from_str(include_str!("../../spec/version.json")).unwrap();
+        version["models"] = serde_json::json!([
+            { "code": "SYN-V", "verified": true },
+            { "code": "SYN-U", "verified": false },
+        ]);
+        let version: &'static str = Box::leak(version.to_string().into_boxed_str());
+        let files: &'static [(&'static str, &'static str)] = Box::leak(Box::new([
+            ("fields.json", include_str!("../../spec/fields.json")),
+            ("version.json", version),
+            ("protocol.json", include_str!("../../spec/protocol.json")),
+        ]));
+        Spec::new(files).expect("the synthetic spec is valid")
+    }
+
+    #[test]
+    fn a_verified_model_has_neither_allowance() {
+        let spec = spec_with_models();
+        for (model, status) in [
+            ("SYN-V", ModelStatus::Verified),
+            ("SYN-U", ModelStatus::Unverified),
+            ("SYN-X", ModelStatus::Unknown),
+        ] {
+            let access = access_for(&spec, model);
+            assert_eq!(access.status, status, "{model}");
+            assert!(!access.read, "{model}");
+            assert!(!access.write, "{model}");
+        }
+    }
+
+    #[test]
+    fn the_write_machine_is_a_pack_error() {
+        // The kit's `ApprovedImage` has no public constructor, so `write_machine` cannot be called here. Its whole
+        // body is `Err(not_in_this_change("write"))`, and this checks that error.
+        assert!(matches!(
+            not_in_this_change("write"),
+            ProtoError::Spec { step, .. } if step == "write"
+        ));
     }
 
     #[test]
