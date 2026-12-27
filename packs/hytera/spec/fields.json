@@ -153,6 +153,220 @@
    ]
   }
  ],
- "records": [],
- "fields": []
+ "records": [
+  {
+   "key": "first_family.node_38",
+   "name": "Record of node 38 (digital channel), first family",
+   "size": 120,
+   "byte_order": "le",
+   "variable": true,
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ],
+   "doc": "Only the declared fields are known; every other byte has no known meaning."
+  },
+  {
+   "key": "first_family.node_39",
+   "name": "Record of node 39 (analog channel), first family",
+   "size": 100,
+   "byte_order": "le",
+   "variable": true,
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ],
+   "doc": "Only the declared fields are known; every other byte has no known meaning."
+  },
+  {
+   "key": "first_family.node_704",
+   "name": "Record of node 704 (contact), first family",
+   "size": 160,
+   "byte_order": "le",
+   "variable": true,
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ],
+   "doc": "Only the declared fields are known; every other byte has no known meaning."
+  },
+  {
+   "key": "first_family.node_36",
+   "name": "Record of node 36 (zone name), first family",
+   "size": 40,
+   "byte_order": "le",
+   "variable": true,
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ],
+   "doc": "Only the declared fields are known; every other byte has no known meaning."
+  },
+  {
+   "key": "first_family.node_35",
+   "name": "Record of node 35 (zone member list), first family",
+   "size": 3598,
+   "byte_order": "le",
+   "variable": true,
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ],
+   "doc": "Only the declared fields are known; every other byte has no known meaning. The member entries from +14 (4 bytes each: position, kind) repeat and are declared in the layout module."
+  }
+ ],
+ "fields": [
+  {
+   "key": "first_family.node_38.name",
+   "record": "first_family.node_38",
+   "offset": 0,
+   "size": 32,
+   "type": "utf16le",
+   "kind": "decoded",
+   "chars": 16,
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.name",
+   "record": "first_family.node_39",
+   "offset": 0,
+   "size": 32,
+   "type": "utf16le",
+   "kind": "decoded",
+   "chars": 16,
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_704.name",
+   "record": "first_family.node_704",
+   "offset": 4,
+   "size": 32,
+   "type": "utf16le",
+   "kind": "decoded",
+   "chars": 16,
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_36.name",
+   "record": "first_family.node_36",
+   "offset": 0,
+   "size": 32,
+   "type": "utf16le",
+   "kind": "decoded",
+   "chars": 16,
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_36.member_count",
+   "record": "first_family.node_36",
+   "offset": 32,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_36.cache_first_member",
+   "record": "first_family.node_36",
+   "offset": 34,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_36.cache_first_kind",
+   "record": "first_family.node_36",
+   "offset": 36,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "range": {
+    "min": 0,
+    "max": 1
+   },
+   "evidence": "E",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_36.cache_second_member",
+   "record": "first_family.node_36",
+   "offset": 38,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_35.own_slot",
+   "record": "first_family.node_35",
+   "offset": 0,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_35.member_count",
+   "record": "first_family.node_35",
+   "offset": 4,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_35.data_bytes",
+   "record": "first_family.node_35",
+   "offset": 6,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_35.total_size",
+   "record": "first_family.node_35",
+   "offset": 10,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-file"
+   ]
+  }
+ ]
 }

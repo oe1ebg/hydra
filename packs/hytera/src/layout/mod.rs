@@ -273,11 +273,239 @@ pub struct FieldDecl {
     pub len: usize,
 }
 
-/// The fields that the pack declares for a node of a layout. No field meaning is decoded yet, so the list is empty
-/// and every byte of a record is an unknown byte.
-pub fn declared_fields(_layout: Option<LayoutId>, _node: u16) -> &'static [FieldDecl] {
-    &[]
+/// How the bytes of a field are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueType {
+    /// 16 characters, UTF-16 little endian, 32 bytes.
+    Name,
+    /// An unsigned 16-bit integer, little endian.
+    U16,
 }
+
+impl ValueType {
+    /// The storage type in the kit's dictionary.
+    pub fn kit_type(self) -> &'static str {
+        match self {
+            ValueType::Name => "utf16le",
+            ValueType::U16 => "u16le",
+        }
+    }
+}
+
+/// A field of a record of the first family, with everything the dictionary says about it. The code side of
+/// `records` and `fields` in `spec/fields.json`; a test compares both. Source kind: [`SOURCE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldSpec {
+    /// The node of the record.
+    pub node: u16,
+    /// The short name of the field in a record.
+    pub name: &'static str,
+    pub offset: usize,
+    /// The width in bytes.
+    pub width: usize,
+    pub ty: ValueType,
+    /// Named values of an integer field.
+    pub values: &'static [(u16, &'static str)],
+    /// With `closed`, a value outside `values` is not known. Without it, `values` only names some values.
+    pub closed: bool,
+    pub status: Status,
+}
+
+/// The key of the record of a node in the dictionary.
+pub fn record_key(node: u16) -> String {
+    format!("first_family.node_{node}")
+}
+
+impl FieldSpec {
+    /// The key of the field in the dictionary.
+    pub fn key(&self) -> String {
+        format!("{}.{}", record_key(self.node), self.name)
+    }
+}
+
+const NONE: &[(u16, &str)] = &[(0, "none")];
+const KINDS: &[(u16, &str)] = &[(0, "digital"), (1, "analog")];
+
+const fn spec(
+    node: u16,
+    name: &'static str,
+    offset: usize,
+    ty: ValueType,
+    status: Status,
+) -> FieldSpec {
+    FieldSpec {
+        node,
+        name,
+        offset,
+        width: match ty {
+            ValueType::Name => 32,
+            ValueType::U16 => 2,
+        },
+        ty,
+        values: &[],
+        closed: false,
+        status,
+    }
+}
+
+const fn with_values(
+    mut s: FieldSpec,
+    values: &'static [(u16, &'static str)],
+    closed: bool,
+) -> FieldSpec {
+    s.values = values;
+    s.closed = closed;
+    s
+}
+
+use Status::{Confirmed as C, Unconfirmed as E};
+use ValueType::{Name, U16};
+
+/// The name field of node 38 (digital channels).
+pub const NODE_38: [FieldSpec; 1] = [spec(38, "name", 0, Name, C)];
+/// The name field of node 39 (analog channels).
+pub const NODE_39: [FieldSpec; 1] = [spec(39, "name", 0, Name, C)];
+/// The name field of node 704 (contacts).
+pub const NODE_704: [FieldSpec; 1] = [spec(704, "name", 4, Name, C)];
+/// The fields of node 36 (zone names).
+pub const NODE_36: [FieldSpec; 5] = [
+    spec(36, "name", 0, Name, C),
+    spec(36, "member_count", 0x20, U16, C),
+    spec(36, "cache_first_member", 0x22, U16, E),
+    with_values(spec(36, "cache_first_kind", 0x24, U16, E), KINDS, true),
+    with_values(spec(36, "cache_second_member", 0x26, U16, E), NONE, false),
+];
+/// The fixed fields of node 35 (zone member lists). The repeated member entries are in [`MEMBER_ENTRIES`].
+pub const NODE_35: [FieldSpec; 4] = [
+    spec(35, "own_slot", 0, U16, E),
+    spec(35, "member_count", 4, U16, C),
+    spec(35, "data_bytes", 6, U16, E),
+    spec(35, "total_size", 10, U16, E),
+];
+
+/// Every declared field of the first family.
+pub fn first_family_fields() -> Vec<FieldSpec> {
+    [
+        &NODE_38[..],
+        &NODE_39[..],
+        &NODE_704[..],
+        &NODE_36[..],
+        &NODE_35[..],
+    ]
+    .concat()
+}
+
+/// The field specs of a node in a layout. Only the first family has any.
+pub fn field_specs(layout: Option<LayoutId>, node: u16) -> &'static [FieldSpec] {
+    if layout != Some(LayoutId::FirstFamily) {
+        return &[];
+    }
+    match node {
+        38 => &NODE_38,
+        39 => &NODE_39,
+        704 => &NODE_704,
+        36 => &NODE_36,
+        35 => &NODE_35,
+        _ => &[],
+    }
+}
+
+const fn decls<const N: usize>(s: &[FieldSpec; N]) -> [FieldDecl; N] {
+    let mut out = [FieldDecl {
+        name: "",
+        offset: 0,
+        len: 0,
+    }; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = FieldDecl {
+            name: s[i].name,
+            offset: s[i].offset,
+            len: s[i].width,
+        };
+        i += 1;
+    }
+    out
+}
+
+static DECL_38: [FieldDecl; 1] = decls(&NODE_38);
+static DECL_39: [FieldDecl; 1] = decls(&NODE_39);
+static DECL_704: [FieldDecl; 1] = decls(&NODE_704);
+static DECL_36: [FieldDecl; 5] = decls(&NODE_36);
+static DECL_35: [FieldDecl; 4] = decls(&NODE_35);
+
+/// The fields that the pack declares for a node of a layout: the first family has them for its five deciding
+/// nodes, every other layout and node has none, and every byte of such a record is an unknown byte.
+pub fn declared_fields(layout: Option<LayoutId>, node: u16) -> &'static [FieldDecl] {
+    if layout != Some(LayoutId::FirstFamily) {
+        return &[];
+    }
+    match node {
+        38 => &DECL_38,
+        39 => &DECL_39,
+        704 => &DECL_704,
+        36 => &DECL_36,
+        35 => &DECL_35,
+        _ => &[],
+    }
+}
+
+/// The member entries of a zone member list (node 35): repeated, 4 bytes each, from `start`. The dictionary of the
+/// kit cannot declare a repeated entry of a record that is counted by another node, so they are declared here only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemberEntries {
+    pub node: u16,
+    /// The offset of the first entry in the record.
+    pub start: usize,
+    /// The width of an entry.
+    pub width: usize,
+    /// The reference field: offset in the entry, width 2, little endian.
+    pub position: Reference,
+    /// The kind field: offset in the entry, width 2, little endian. Values: [`KINDS`].
+    pub kind_offset: usize,
+    pub status: Status,
+}
+
+/// What a reference field holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    /// A 1-based position in the logical order of the target node.
+    LogicalPosition,
+    /// A 1-based physical slot of the target node.
+    PhysicalSlot,
+}
+
+/// A reference field: its target table, what it holds, its first number and its values for none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reference {
+    pub name: &'static str,
+    pub offset: usize,
+    pub holds: Holds,
+    pub first: u16,
+    pub none: &'static [u16],
+    /// The target for each value of the kind field: (kind value, target node, name of the table).
+    pub targets: &'static [(u16, u16, &'static str)],
+}
+
+/// The member entries of node 35.
+pub const MEMBER_ENTRIES: MemberEntries = MemberEntries {
+    node: 35,
+    start: 14,
+    width: 4,
+    position: Reference {
+        name: "position",
+        offset: 0,
+        holds: Holds::LogicalPosition,
+        first: 1,
+        none: &[],
+        targets: &[(0, 38, "digital_channels"), (1, 39, "analog_channels")],
+    },
+    kind_offset: 2,
+    status: Status::Confirmed,
+};
+
+/// The named values of the kind of a member entry.
+pub const MEMBER_KINDS: &[(u16, &str)] = KINDS;
 
 /// A decoded field: present with its bytes, or absent when it does not fit entirely into the record.
 #[derive(Clone, Copy, PartialEq, Eq)]

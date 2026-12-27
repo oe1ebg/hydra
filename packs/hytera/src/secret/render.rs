@@ -14,7 +14,8 @@ use super::{hidden_ranges, is_mismatch, Hidden, Place};
 use crate::image::{
     read_directory, record_limit, DirectoryError, RecordClass, HEADER_LEN, NODE_HEADER_LEN,
 };
-use crate::layout::{self, decode_record, DecodedRecord, FieldDecl};
+use crate::layout::{self, decode_record, DecodedRecord, FieldDecl, FieldSpec};
+use crate::tables;
 
 /// For whom the output is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,7 +135,7 @@ impl Cx {
         }
     }
 
-    fn field(&self, f: &layout::DecodedField<'_>, base: u64) -> Value {
+    fn field(&self, f: &layout::DecodedField<'_>, spec: Option<&FieldSpec>, base: u64) -> Value {
         let mut m = Map::new();
         m.insert("name".into(), f.name.into());
         m.insert("offset".into(), f.offset.into());
@@ -143,28 +144,45 @@ impl Cx {
             None => {
                 m.insert("absent".into(), true.into());
             }
+            // a declared field of a record shows no content to another person: its place and length only
+            Some(_) if spec.is_some() && self.audience == Audience::Shared => {}
             Some(v) => {
                 let start = base.saturating_add(f.offset as u64);
                 let secret = self.overlaps(start, start.saturating_add(f.len as u64));
-                let shown = if secret && !self.show_hidden {
-                    marker()
-                } else {
-                    hex(v).into()
-                };
+                let hidden = secret && !self.show_hidden;
+                let shown = if hidden { marker() } else { hex(v).into() };
                 m.insert("hex".into(), shown);
+                if let Some(s) = spec {
+                    m.insert("status".into(), s.status.name().into());
+                    if hidden {
+                        m.insert("value".into(), marker());
+                    } else if let Some(Value::Object(d)) = tables::field_value(s, v) {
+                        m.extend(d);
+                    }
+                }
             }
         }
         Value::Object(m)
     }
 
-    fn record(&self, name: &str, fields: &[FieldDecl], buf: &[u8], base: u64) -> Value {
+    fn record(
+        &self,
+        name: &str,
+        fields: &[FieldDecl],
+        specs: &[FieldSpec],
+        buf: &[u8],
+        base: u64,
+    ) -> Value {
         let d: DecodedRecord<'_> = decode_record(fields, buf);
         let mut unknown = Vec::new();
         for s in &d.unknown {
             unknown.extend(self.pieces(name, buf, base, s.offset, s.offset + s.len));
         }
         json!({
-            "fields": d.fields.iter().map(|f| self.field(f, base)).collect::<Vec<_>>(),
+            "fields": d.fields
+                .iter()
+                .map(|f| self.field(f, specs.iter().find(|s| s.name == f.name), base))
+                .collect::<Vec<_>>(),
             "unknown": unknown,
         })
     }
@@ -187,14 +205,19 @@ pub fn render_buffer(
         show_hidden: audience == Audience::Local && options.reveal_hidden,
         ranges: merge(hidden),
     };
-    cx.record(name, fields, buf, base)
+    cx.record(name, fields, &[], buf, base)
 }
 
 fn merge(ranges: &[Hidden]) -> Vec<(u64, u64)> {
-    let mut v: Vec<(u64, u64)> = ranges
-        .iter()
-        .map(|h| (h.position, h.position.saturating_add(h.length)))
-        .collect();
+    merge_pairs(
+        ranges
+            .iter()
+            .map(|h| (h.position, h.position.saturating_add(h.length)))
+            .collect(),
+    )
+}
+
+fn merge_pairs(mut v: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
     v.sort();
     let mut out: Vec<(u64, u64)> = Vec::new();
     for (a, b) in v {
@@ -225,10 +248,16 @@ pub fn render(
     let resolution = layout::resolve(&dir);
     let hidden = hidden_ranges(&dir, resolution.layout);
     let show_hidden = audience == Audience::Local && options.reveal_hidden;
+    // the bytes with no known meaning in the records of the five nodes of the tables are hidden in local output too
+    // (the owner's decision of 2026-12-27); another person gets no content of them anyway
+    let mut all: Vec<(u64, u64)> = merge(&hidden);
+    if audience == Audience::Local {
+        all.extend(tables::undecoded_ranges(&dir, resolution.layout));
+    }
     let cx = Cx {
         audience,
         show_hidden,
-        ranges: merge(&hidden),
+        ranges: merge_pairs(all),
     };
 
     let mut findings: Vec<Value> = dir
@@ -248,7 +277,7 @@ pub fn render(
     }
 
     let header_bytes = bytes.get(..HEADER_LEN).unwrap_or(bytes);
-    let header = cx.record("header", HEADER_FIELDS, header_bytes, 0);
+    let header = cx.record("header", HEADER_FIELDS, &[], header_bytes, 0);
 
     // nodes can share the same bytes, so the bytes outside the records have the limit that the reader has for records
     let mut left = record_limit(bytes.len());
@@ -264,12 +293,13 @@ pub fn render(
                 find("node_id_mismatch");
             }
             let fields = layout::declared_fields(resolution.layout, n.table_id);
+            let specs = layout::field_specs(resolution.layout, n.table_id);
             let mut records = Vec::new();
             for r in &n.records {
                 let base = n
                     .data_position
                     .saturating_add((r.index as u64).saturating_mul(r.bytes.len() as u64));
-                let mut v = cx.record(&name, fields, r.bytes, base);
+                let mut v = cx.record(&name, fields, specs, r.bytes, base);
                 if let Value::Object(o) = &mut v {
                     o.insert("index".into(), r.index.into());
                     // the class tells if the content is blank, so shared output leaves it out
@@ -342,5 +372,15 @@ pub fn render(
     doc.insert("hidden_ranges".into(), hidden_list.into());
     doc.insert("header".into(), header);
     doc.insert("modules".into(), modules.into());
+    // the tables hold record content, so only local output has them; an image of another layout has none
+    if audience == Audience::Local {
+        let hide = tables::Hide {
+            ranges: &cx.ranges,
+            reveal: show_hidden,
+        };
+        if let Some(t) = tables::build(&dir, resolution.layout, &hide) {
+            doc.insert("tables".into(), t);
+        }
+    }
     Ok(Value::Object(doc))
 }
