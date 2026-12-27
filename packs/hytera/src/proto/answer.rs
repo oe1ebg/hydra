@@ -116,11 +116,6 @@ impl Assembler {
         }
     }
 
-    /// Set the step whose answer is assembled next. The bytes already held are kept.
-    pub fn set_step(&mut self, step: Step) {
-        self.step = Some(step);
-    }
-
     /// The step whose answer is assembled, when it is known.
     pub fn step(&self) -> Option<Step> {
         self.step
@@ -485,8 +480,7 @@ mod tests {
         assert_eq!(err.step(), Some(Step::Enter));
         assert!(err.to_string().contains(super::super::LOST_ENTER_HINT));
 
-        let mut a = Assembler::new();
-        a.set_step(Step::Enter);
+        let mut a = Assembler::for_step(Step::Enter);
         let mut bytes = header(12);
         bytes.extend_from_slice(&[0, 0, 0xAA]);
         let err = a.push(&bytes).unwrap_err();
