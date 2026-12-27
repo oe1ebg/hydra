@@ -1,0 +1,117 @@
+//! The product of hydra (capability `product-cli`): the kit's command line layer with one read-only radio command of
+//! the Hytera pack, `radio-info`.
+//!
+//! The product has no radio of its own in the kit's sense (`radios` is empty), so every built-in radio command refuses
+//! before it opens a device. Its kit holds no file format, so no built-in file command can show an image. `radio-info`
+//! is a kit extension: it runs the pack's identify function with the pack's opener, and shows the model, the firmware,
+//! the family and the model status. It is not offered over MCP.
+
+use rigpack_cli::{Call, CommandSpec, Extension, Product};
+use rigpack_codec::Kit;
+use rigpack_io::report::{error_json, exit_of_code};
+use rigpack_io::{Clock, DriverError, PacketOpener, SystemClock};
+use serde_json::json;
+
+use hydra_pack::identity::{identify, RadioIdentity};
+
+/// The kit of the product: no pack, so no file format and no pack type for the file commands.
+pub static KIT: Kit = Kit::new(&[]);
+
+static RADIO_INFO_SPEC: CommandSpec = CommandSpec {
+    name: "radio-info",
+    help: "Read the identity of the connected radio: model, firmware, family and model status (read-only)",
+    args: &[],
+    rest: false,
+};
+
+/// The opener of the system: the kit's opener over the USB stack, with the pack's declaration.
+fn system_open() -> Box<dyn PacketOpener> {
+    Box::new(hydra_pack::system_opener(Box::new(SystemClock)))
+}
+
+/// The subcommand `radio-info`.
+pub struct RadioInfo {
+    open: fn() -> Box<dyn PacketOpener>,
+}
+
+impl RadioInfo {
+    /// The command with the opener `open`, which a test replaces by a fake one.
+    pub const fn with_opener(open: fn() -> Box<dyn PacketOpener>) -> RadioInfo {
+        RadioInfo { open }
+    }
+
+    /// The command with the pack's opener.
+    pub const fn system() -> RadioInfo {
+        RadioInfo::with_opener(system_open)
+    }
+}
+
+/// The text of an identity: one line each for model, firmware, family and model status.
+pub fn identity_text(identity: &RadioIdentity) -> String {
+    format!(
+        "model: {}\nfirmware: {}\nfamily: {}\nmodel status: {}\n",
+        identity.model,
+        identity.firmware.as_deref().unwrap_or("not known"),
+        identity.family.name(),
+        identity.model_status.name(),
+    )
+}
+
+/// The JSON of an identity: one object with exactly four members.
+pub fn identity_json(identity: &RadioIdentity) -> serde_json::Value {
+    json!({
+        "model": identity.model,
+        "firmware": identity.firmware,
+        "family": identity.family.name(),
+        "model_status": identity.model_status.name(),
+    })
+}
+
+/// Report a driver error: the kit's error object on stdout with `--json`, the message on stderr otherwise. The exit
+/// code is the one that the kit gives for the code of the error.
+fn failed(call: &mut Call, error: &DriverError) -> u8 {
+    if call.json {
+        let _ = writeln!(call.out, "{}", error_json(error));
+    } else {
+        let _ = writeln!(call.err, "error: {error}");
+    }
+    exit_of_code(error.code())
+}
+
+/// Run the identify with `opener` and `clock` and report the result.
+pub fn run_radio_info(call: &mut Call, opener: &mut dyn PacketOpener, clock: &mut dyn Clock) -> u8 {
+    match identify(opener, clock) {
+        Ok(identity) => {
+            if call.json {
+                let _ = writeln!(call.out, "{}", identity_json(&identity));
+            } else {
+                let _ = call.out.write_all(identity_text(&identity).as_bytes());
+            }
+            rigpack_cli::OK
+        }
+        Err(error) => failed(call, &error),
+    }
+}
+
+impl Extension for RadioInfo {
+    fn command(&self) -> &CommandSpec {
+        &RADIO_INFO_SPEC
+    }
+
+    fn run(&self, call: &mut Call) -> u8 {
+        let mut opener = (self.open)();
+        run_radio_info(call, &mut *opener, &mut SystemClock)
+    }
+}
+
+static RADIO_INFO: RadioInfo = RadioInfo::system();
+
+/// The product: the name, the version, the empty kit, `radio-info` and no radio.
+pub static PRODUCT: Product = Product {
+    name: "hydra",
+    version: env!("CARGO_PKG_VERSION"),
+    about: "Hytera radios on the rigpack kit",
+    kit: &KIT,
+    extensions: &[&RADIO_INFO],
+    radios: &[],
+};

@@ -1,0 +1,29 @@
+[package]
+name = "hydra"
+description = "The hydra program: the rigpack command line with the Hytera pack's read-only commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hydra_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hydra"
+path = "src/main.rs"
+
+[dependencies]
+hydra-pack = { path = "../packs/hytera" }
+rigpack-cli.workspace = true
+rigpack-codec.workspace = true
+rigpack-io = { workspace = true, features = ["usb"] }
+serde_json = "1"
+
+[dev-dependencies]
+# The kit's fake USB, for the tests: no test opens a device.
+rigpack-io = { workspace = true, features = ["usb", "integration"] }
+
+[lints]
+workspace = true

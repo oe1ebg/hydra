@@ -7,10 +7,12 @@
 //! that `spec/protocol.json` declares. No error holds payload bytes.
 
 mod answer;
+mod driver;
 mod frame;
 mod gate;
 
 pub use answer::{AnswerChecker, AnswerError, Assembler};
+pub(crate) use driver::run_identify;
 pub use frame::{
     block_request, connect_request, data_request, inner_checksum, outer_checksum, BLOCK_SELECTOR,
     MAX_BLOCK_LENGTH,
