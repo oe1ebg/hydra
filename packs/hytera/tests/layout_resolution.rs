@@ -125,7 +125,7 @@ fn a_mixture_gives_not_known_and_no_refusal() {
         .into_iter()
         .filter(|f| f.starts_with("dir_layout_unknown_"))
         .collect();
-    assert_eq!(mixtures.len(), 5);
+    assert_eq!(mixtures.len(), 8);
     for file in mixtures {
         let bytes = read(&file);
         let dir = read_directory(&bytes).expect("no refusal");
@@ -225,6 +225,24 @@ fn a_deciding_node_without_a_record_length_counts_as_absent() {
     let n38 = &dir.modules[0].nodes[0];
     assert_eq!((n38.table_id, n38.record_len), (38, None));
     assert_eq!(resolve(&dir).layout, None);
+}
+
+#[test]
+fn a_contacts_node_without_records_beside_the_other_one_gives_not_known() {
+    for (file, empty) in [
+        ("dir_layout_unknown_empty_42.sample", 42),
+        ("dir_layout_unknown_empty_704.sample", 704),
+    ] {
+        let bytes = read(file);
+        let dir = read_directory(&bytes).unwrap();
+        let n = dir.modules[0]
+            .nodes
+            .iter()
+            .find(|n| n.table_id == empty)
+            .unwrap();
+        assert_eq!((n.record_count, n.record_len), (0, None));
+        assert_eq!(resolve(&dir).layout, None, "{file}");
+    }
 }
 
 fn sample() -> Vec<u8> {

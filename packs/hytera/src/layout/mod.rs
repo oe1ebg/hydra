@@ -217,7 +217,7 @@ impl Resolution {
 }
 
 /// The distinct record lengths that nodes with the table id `node` have. A node without a defined record length does
-/// not count: it is absent.
+/// not count.
 fn lengths_of(dir: &Directory<'_>, node: u16) -> BTreeSet<u32> {
     dir.modules
         .iter()
@@ -233,7 +233,13 @@ fn matches(dir: &Directory<'_>, d: &Declaration) -> bool {
     } else {
         CONTACTS_FIRST
     };
-    if !lengths_of(dir, other).is_empty() {
+    // the contacts node of the other family counts by its id alone, also without records
+    if dir
+        .modules
+        .iter()
+        .flat_map(|m| &m.nodes)
+        .any(|n| n.table_id == other)
+    {
         return false;
     }
     d.deciding()
@@ -274,13 +280,25 @@ pub fn declared_fields(_layout: Option<LayoutId>, _node: u16) -> &'static [Field
 }
 
 /// A decoded field: present with its bytes, or absent when it does not fit entirely into the record.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DecodedField<'a> {
     pub name: &'static str,
     pub offset: usize,
     pub len: usize,
     /// The bytes of the field; none for an absent field. An absent field is not a field of zero bytes.
     pub value: Option<&'a [u8]>,
+}
+
+/// The place and the length of the field, never its bytes.
+impl fmt::Debug for DecodedField<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DecodedField")
+            .field("name", &self.name)
+            .field("offset", &self.offset)
+            .field("len", &self.len)
+            .field("present", &self.value.is_some())
+            .finish()
+    }
 }
 
 /// A run of bytes that no present field explains.

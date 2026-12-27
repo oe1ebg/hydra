@@ -57,9 +57,15 @@ Tests: `every_image_gives_the_layout_of_its_manifest_entry`, `model_size_and_rec
 
 #### Scenario: Absent node
 - **WHEN** a deciding node has no defined record length (for example N = 0)
-- **THEN** it counts as absent
+- **THEN** it does not match a declared length, so the layout that needs it does not match
 
 Tests of this scenario: `a_deciding_node_without_a_record_length_counts_as_absent`
+
+#### Scenario: Both contacts nodes
+- **WHEN** node 704 and node 42 are both in the directory, also when one of them has no records (N = 0)
+- **THEN** the layout is not known
+
+Tests of this scenario: `a_contacts_node_without_records_beside_the_other_one_gives_not_known`
 
 ### Requirement: H9.3 Layout not known
 A layout that is not known SHALL give the finding `layout_not_known` and SHALL NOT refuse the image. The directory listing of H8 SHALL stay the same as without layout resolution.

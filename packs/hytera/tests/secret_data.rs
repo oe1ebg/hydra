@@ -96,6 +96,8 @@ fn the_declared_list_has_the_expected_nodes_spans_and_header_range() {
         168, 169, // the request
         1, 124, // the whole nodes of the owner's decision
         161, 40, // node 161 in place of its span, and the radio id
+        67, 91, 508, 521,
+        523, // the owner's decision of 2026-12-27, node 508 in place of its span
     ];
     expect.sort_unstable();
     assert_eq!(whole, expect);
@@ -111,7 +113,6 @@ fn the_declared_list_has_the_expected_nodes_spans_and_header_range() {
             (1, 0x358, 32, true),
             (1, 0x3C8, 32, true),
             (84, 0x11, 3, false),
-            (508, 0x28, 32, false),
             (799, 0x10, 6, true),
         ]
     );
@@ -134,8 +135,60 @@ fn the_declared_list_has_the_expected_nodes_spans_and_header_range() {
         .unwrap();
     assert!(r.secret);
     assert_eq!((r.offset, r.size), (0x5C, 16));
-    // a status for every entry
-    assert!(WHOLE_NODES.iter().any(|w| w.status == Status::Unconfirmed));
+}
+
+/// The class and the status of every entry, written from the tables of the request and the owner's approval.
+#[test]
+fn every_class_and_status_is_the_one_of_the_request() {
+    use Class::{Identity, Key, Password, Private};
+    use Status::{Confirmed, Unconfirmed};
+    let whole: &[(&[u16], Class, Status)] = &[
+        (&[8], Password, Confirmed),
+        (&[114, 115], Key, Confirmed),
+        (&[135, 174, 563, 569, 576, 605], Key, Unconfirmed),
+        (&[265], Identity, Unconfirmed),
+        (&[85], Private, Unconfirmed),
+        (&[101, 102, 103], Private, Confirmed),
+        (&[104, 105, 107], Private, Confirmed),
+        (&[166, 167, 168, 169], Private, Unconfirmed),
+        // the owner's approval
+        (&[1, 40], Identity, Unconfirmed),
+        (&[124, 161], Private, Unconfirmed),
+        // the owner's decision of 2026-12-27
+        (&[67, 91, 508, 521, 523], Private, Unconfirmed),
+    ];
+    let mut count = 0;
+    for (nodes, class, status) in whole {
+        for node in *nodes {
+            let w = WHOLE_NODES.iter().find(|w| w.node == *node).unwrap();
+            assert_eq!((w.class, w.status), (*class, *status), "node {node}");
+            count += 1;
+        }
+    }
+    assert_eq!(count, WHOLE_NODES.len());
+    let spans = [
+        (1, 0x34, Identity, Confirmed),
+        (1, 0x358, Password, Confirmed),
+        (1, 0x3C8, Password, Confirmed),
+        (84, 0x11, Identity, Unconfirmed),
+        (799, 0x10, Identity, Confirmed),
+    ];
+    assert_eq!(spans.len(), SPANS.len());
+    for (node, offset, class, status) in spans {
+        let s = SPANS
+            .iter()
+            .find(|s| (s.node, s.offset) == (node, offset))
+            .unwrap();
+        assert_eq!(
+            (s.class, s.status),
+            (class, status),
+            "node {node} +{offset:#x}"
+        );
+    }
+    assert_eq!(
+        (HEADER_RANGES[0].class, HEADER_RANGES[0].status),
+        (Identity, Confirmed)
+    );
 }
 
 #[test]
@@ -166,7 +219,8 @@ fn the_ranges_of_every_image_equal_its_manifest_entry() {
 fn the_first_family_image_with_every_region_has_the_expected_ranges() {
     let bytes = read("dir_secret_all_first.sample");
     let r = ranges_of(&bytes);
-    assert_eq!(r.iter().filter(|h| h.class == Class::Password).count(), 2);
+    // the lock passwords of node 8 and the two default passwords of node 1
+    assert_eq!(r.iter().filter(|h| h.class == Class::Password).count(), 3);
     assert!(r
         .iter()
         .any(|h| h.place == Place::Header && h.length == 16 && h.position == 0x5C));
@@ -206,7 +260,9 @@ fn the_older_family_has_no_password_range_and_node_one_hides_those_bytes() {
     let dir = read_directory(&bytes).unwrap();
     assert_eq!(resolve(&dir).layout, Some(LayoutId::OlderFamily));
     let r = hidden_ranges(&dir, resolve(&dir).layout);
-    assert!(r.iter().all(|h| h.class != Class::Password));
+    assert!(node_ranges(&r, 1)
+        .iter()
+        .all(|h| h.class != Class::Password));
     // no span for node 799 (first family only), and no whole-node range for it
     assert!(!has_node(&r, 799));
     let n1 = dir.modules[0]
@@ -235,7 +291,7 @@ fn the_older_family_has_no_password_range_and_node_one_hides_those_bytes() {
 }
 
 #[test]
-fn absent_nodes_and_short_nodes_give_no_range_and_no_finding() {
+fn absent_nodes_give_no_range_and_short_nodes_hide_the_part_that_exists() {
     let bytes = read("dir_secret_absent.sample");
     let dir = read_directory(&bytes).unwrap();
     assert!(dir.findings.is_empty());
@@ -249,12 +305,25 @@ fn absent_nodes_and_short_nodes_give_no_range_and_no_finding() {
     let dir = read_directory(&bytes).unwrap();
     assert!(dir.findings.is_empty());
     let r = hidden_ranges(&dir, resolve(&dir).layout);
-    // node 508 (0x30 bytes), node 799 (12) and node 84 (0x10) are shorter than offset + length: no span applies
-    for node in [508, 799, 84] {
-        assert!(!has_node(&r, node), "{node}");
-    }
-    assert!(has_node(&r, 1));
+    // the nodes end inside their span: the part of the span that exists is hidden
+    let part = |node: u16| -> Vec<(u64, u64)> {
+        let n = dir.modules[0]
+            .nodes
+            .iter()
+            .find(|n| n.table_id == node)
+            .unwrap();
+        node_ranges(&r, node)
+            .iter()
+            .map(|h| (h.position - n.data_position, h.length))
+            .collect()
+    };
+    assert_eq!(part(508), [(0, 0x30)]);
+    assert_eq!(part(799), [(0x10, 3)]);
+    assert_eq!(part(84), [(0x11, 2)]);
+    // node 1 has 0x100 bytes: it ends before its password spans, and they give no range
+    assert_eq!(part(1), [(0, 0x100), (0x34, 176)]);
     let doc = render(&bytes, Audience::Local, &DEFAULT).unwrap();
+    assert!(shows_no_hidden_byte(&doc, &r));
     assert!(doc["findings"].as_array().unwrap().is_empty());
 }
 
@@ -279,6 +348,258 @@ fn a_layout_that_is_not_known_hides_the_nodes_with_spans_as_whole_nodes() {
         assert!(has_node(&r, node), "{node}");
     }
     assert!(!has_node(&r, 38));
+}
+
+/// No byte at a position in `ranges` is shown with its content.
+fn shows_no_hidden_byte(doc: &serde_json::Value, ranges: &[Hidden]) -> bool {
+    flatten(doc)
+        .iter()
+        .filter(|p| matches!(p.2, Shown::Content(_)))
+        .all(|p| {
+            ranges
+                .iter()
+                .all(|h| p.0 + p.1 <= h.position || h.position + h.length <= p.0)
+        })
+}
+
+#[test]
+fn a_node_is_hidden_as_a_whole_when_one_of_its_two_ids_is_listed() {
+    let bytes = read("dir_secret_id_mismatch.sample");
+    let dir = read_directory(&bytes).unwrap();
+    assert!(dir.findings.is_empty());
+    assert_eq!(resolve(&dir).layout, Some(LayoutId::FirstFamily));
+    let r = ranges_of(&bytes);
+    for audience in [Audience::Local, Audience::Shared] {
+        let doc = render(&bytes, audience, &DEFAULT).unwrap();
+        let mut hidden = Vec::new();
+        for n in dir.modules[0]
+            .nodes
+            .iter()
+            .filter(|n| n.table_id != n.header_id)
+        {
+            let whole = node_ranges(&r, n.table_id)
+                .iter()
+                .any(|h| (h.position, h.length) == (n.data_position, u64::from(n.data_len)));
+            // node 705 has two ids that differ, and none of them is listed
+            assert_eq!(whole, n.table_id != 705, "{}", n.table_id);
+            if whole {
+                hidden.push(n.table_id);
+            }
+        }
+        assert_eq!(hidden, [700, 161, 702, 508]);
+        assert!(shows_no_hidden_byte(&doc, &r));
+        // a finding names the place and nothing else
+        let want: Vec<_> = hidden
+            .iter()
+            .map(|n| serde_json::json!({"kind": "node_id_mismatch", "module": 1, "node": n}))
+            .collect();
+        assert_eq!(doc["findings"].as_array().unwrap(), &want);
+    }
+}
+
+#[test]
+fn the_nodes_that_can_hold_copies_are_hidden_as_a_whole_in_every_layout() {
+    for file in ["dir_secret_all_first.sample", "dir_secret_all_older.sample"] {
+        let bytes = read(file);
+        let dir = read_directory(&bytes).unwrap();
+        let known = resolve(&dir).layout;
+        assert!(known.is_some());
+        for node in [67, 91, 508, 521, 523] {
+            let n = dir.modules[0]
+                .nodes
+                .iter()
+                .find(|n| n.table_id == node)
+                .unwrap();
+            let whole = (n.data_position, u64::from(n.data_len));
+            for layout in [
+                known,
+                Some(LayoutId::OlderVariantA),
+                Some(LayoutId::OlderVariantB),
+                None,
+            ] {
+                let r = hidden_ranges(&dir, layout);
+                let got: Vec<_> = node_ranges(&r, node)
+                    .iter()
+                    .map(|h| (h.position, h.length))
+                    .collect();
+                assert_eq!(got, [whole], "{file}: node {node}, {layout:?}");
+            }
+            // hidden by default, shown locally with the option, never in shared output
+            let shown = |audience, o: &Options| {
+                flatten(&render(&bytes, audience, o).unwrap())
+                    .into_iter()
+                    .filter(|p| whole.0 <= p.0 && p.0 < whole.0 + whole.1)
+                    .all(|p| matches!(p.2, Shown::Content(_)))
+            };
+            assert!(!shown(Audience::Local, &DEFAULT), "{file}: node {node}");
+            assert!(shown(Audience::Local, &REVEAL), "{file}: node {node}");
+            assert!(!shown(Audience::Shared, &REVEAL), "{file}: node {node}");
+        }
+    }
+}
+
+#[test]
+fn a_flipped_bit_in_one_id_of_a_listed_node_shows_no_hidden_byte() {
+    for file in [
+        "dir_secret_all_first.sample",
+        "dir_secret_all_older.sample",
+        "dir_secret_variant_a.sample",
+        "dir_secret_variant_b.sample",
+    ] {
+        let bytes = read(file);
+        let dir = read_directory(&bytes).unwrap();
+        let ranges = ranges_of(&bytes);
+        let m = &dir.modules[0];
+        let table = m.position + 20 + u64::from(m.node_data_len);
+        for (j, n) in m.nodes.iter().enumerate() {
+            let entry = table + 6 * j as u64;
+            for (at, bits) in [(entry, 16), (n.position, 11)] {
+                for bit in 0..bits {
+                    let mut b = bytes.clone();
+                    b[at as usize + bit / 8] ^= 1 << (bit % 8);
+                    for audience in [Audience::Local, Audience::Shared] {
+                        let doc = render(&b, audience, &DEFAULT).unwrap();
+                        assert!(
+                            shows_no_hidden_byte(&doc, &ranges),
+                            "{file}: node {}, bit {bit} at {at}",
+                            n.table_id
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn shared_output_does_not_change_with_the_content_of_the_nodes() {
+    for file in ["dir_secret_all_first.sample", "dir_secret_all_older.sample"] {
+        let bytes = read(file);
+        let dir = read_directory(&bytes).unwrap();
+        let shared = render(&bytes, Audience::Shared, &DEFAULT).unwrap();
+        for n in dir.modules.iter().flat_map(|m| &m.nodes) {
+            let s = n.data_position as usize;
+            for blank in [0x00, 0xFF] {
+                let mut b = bytes.clone();
+                b[s..s + n.data.len()].fill(blank);
+                assert_eq!(
+                    render(&b, Audience::Shared, &DEFAULT).unwrap(),
+                    shared,
+                    "{file}: node {}",
+                    n.table_id
+                );
+            }
+        }
+    }
+}
+
+/// An image with 2,047 node table entries that all point at one node with the record count `n` and 20,000 bytes.
+fn crafted(n: u32) -> Vec<u8> {
+    const DATA: u32 = 20_000;
+    const COUNT: u32 = 2047;
+    let mut b = vec![0u8; 0xC8];
+    b[0] = 1 << 1;
+    b[1] = 1;
+    b[2..6].copy_from_slice(b"RCDB");
+    let node_data = 22 + DATA;
+    // module header: id 1, node count, node data length, node table position
+    b.extend(((1 << 5) | (COUNT << 16)).to_le_bytes());
+    b.extend([0; 8]);
+    b.extend(node_data.to_le_bytes());
+    b.extend((20 + node_data).to_le_bytes());
+    // node header
+    b.extend((900 | (n << 16)).to_le_bytes());
+    b.extend([0; 10]);
+    b.extend(DATA.to_le_bytes());
+    b.extend(22u32.to_le_bytes());
+    b.extend((0..DATA).map(|i| (i % 251) as u8 + 1));
+    for _ in 0..COUNT {
+        b.extend(900u16.to_le_bytes());
+        b.extend(0u32.to_le_bytes());
+    }
+    let table = b.len() as u32;
+    b.push(1);
+    b.extend(0u32.to_le_bytes());
+    b[0xC4..0xC8].copy_from_slice(&table.to_le_bytes());
+    b
+}
+
+#[test]
+fn the_output_of_nodes_without_records_is_bounded_and_says_what_it_leaves_out() {
+    // N = 0, a length that does not divide by N, and nodes past the record limit of the reader
+    for n in [0, 3, 1] {
+        let bytes = crafted(n);
+        for audience in [Audience::Local, Audience::Shared] {
+            let doc = render(&bytes, audience, &DEFAULT).unwrap();
+            let size = text(&doc).len();
+            println!("N = {n}, {}: {size} bytes of output", audience.name());
+            assert!(size < 2_000_000, "N = {n}: {size}");
+            let nodes = doc["modules"][0]["nodes"].as_array().unwrap();
+            assert_eq!(nodes.len(), 2047);
+            let left_out = doc["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|f| f["kind"] == "output_limit")
+                .count();
+            assert!(left_out > 1900 && left_out < 2047, "N = {n}: {left_out}");
+            // a node that is left out keeps the place and the length of its bytes
+            let place = serde_json::json!([{"name": "node-900", "offset": 0, "length": 20_000}]);
+            let places = nodes
+                .iter()
+                .filter(|x| x["rest"]["unknown"] == place)
+                .count();
+            if audience == Audience::Local {
+                assert_eq!(places, left_out);
+            } else {
+                assert!(places >= left_out);
+            }
+        }
+    }
+    // no image of the conformance set with a consistent directory reaches the limit
+    for file in secret_images() {
+        let doc = render(&read(&file), Audience::Local, &DEFAULT).unwrap();
+        assert!(!text(&doc["findings"]).contains("output_limit"), "{file}");
+    }
+}
+
+#[test]
+fn debug_output_holds_no_record_bytes() {
+    let flat = |s: String| -> String { s.chars().filter(|c| !c.is_whitespace()).collect() };
+    let bytes = read("dir_secret_all_first.sample");
+    let dir = read_directory(&bytes).unwrap();
+    // the file reader wants the two variant bytes of a real image
+    let mut variant = bytes.clone();
+    variant[..2].copy_from_slice(&[0x16, 0x01]);
+    let file = hydra_pack::file::parse(&variant).unwrap();
+    let mut shown = vec![
+        format!("{dir:?}"),
+        flat(format!("{dir:#?}")),
+        format!("{file:?}"),
+        flat(format!("{file:#?}")),
+    ];
+    let field = [FieldDecl {
+        name: "f",
+        offset: 0,
+        len: 16,
+    }];
+    for r in dir.modules[0].nodes.iter().flat_map(|n| &n.records) {
+        let d = hydra_pack::layout::decode_record(&field, r.bytes);
+        shown.push(format!("{r:?} {d:?}"));
+        shown.push(flat(format!("{r:#?} {d:#?}")));
+    }
+    let shown: Vec<String> = shown.into_iter().map(flat).collect();
+    for n in &dir.modules[0].nodes {
+        for c in n.data.as_chunks::<4>().0 {
+            let list = flat(format!("{c:?}"));
+            let list = list.trim_matches(['[', ']']);
+            for s in &shown {
+                assert!(!s.contains(list), "node {}", n.table_id);
+            }
+        }
+    }
+    // the lengths are there
+    assert!(shown[0].contains("data:1024bytes"));
 }
 
 #[test]
@@ -692,6 +1013,9 @@ fn the_generator_makes_the_images_of_the_spec() {
         "dir_secret_short.sample",
         "dir_secret_unknown.sample",
         "dir_secret_planted.sample",
+        "dir_secret_id_mismatch.sample",
+        "dir_secret_variant_a.sample",
+        "dir_secret_variant_b.sample",
         "dir_fault_secret_cut.sample",
     ] {
         assert!(names.iter().any(|n| n == want), "{want}");

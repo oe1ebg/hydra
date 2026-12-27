@@ -10,19 +10,19 @@
 
 pub mod render;
 
-use crate::image::Directory;
+use crate::image::{Directory, Node};
 use crate::layout::{LayoutId, Status};
 
 /// The class of a hidden range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
-    /// A default password.
+    /// A password.
     Password,
     /// Key material.
     Key,
     /// Data that identifies a radio or its owner.
     Identity,
-    /// Private data of a node whose meaning is not confirmed.
+    /// Other private data: call logs, messages, and values without a confirmed meaning.
     Private,
 }
 
@@ -112,46 +112,54 @@ const fn span(
 use Class::{Identity, Key, Password, Private};
 use Status::{Confirmed, Unconfirmed};
 
-/// The whole nodes. The older family has no node 605 and, in its oldest series, no node 265: an absent node gives no
+/// The whole nodes. The classes and the statuses are those of the request. For nodes 166 to 169 the place and the
+/// length are confirmed, but the content was not seen, so their status is unconfirmed.
+///
+/// The older family has no node 605 and, in its oldest series, no node 265: an absent node gives no
 /// range and no finding. Node 1 and node 124 are hidden as a whole in every layout. Node 161 is hidden as a whole
-/// in place of a span. Node 40 holds the radio id (unconfirmed).
+/// in place of a span. Node 40 holds the radio id (unconfirmed). Nodes 67, 91, 508, 521 and 523 can hold copies of
+/// hidden values (the owner's decision of 2026-12-27); node 508 is hidden as a whole in place of a span.
 pub const WHOLE_NODES: &[WholeNode] = &[
     whole(1, Identity, Unconfirmed),
-    whole(8, Private, Unconfirmed),
+    whole(8, Password, Confirmed),
     whole(40, Identity, Unconfirmed),
+    whole(67, Private, Unconfirmed),
     whole(85, Private, Unconfirmed),
-    whole(101, Private, Unconfirmed),
-    whole(102, Private, Unconfirmed),
-    whole(103, Private, Unconfirmed),
-    whole(104, Private, Unconfirmed),
-    whole(105, Private, Unconfirmed),
-    whole(107, Private, Unconfirmed),
-    whole(114, Private, Unconfirmed),
-    whole(115, Private, Unconfirmed),
+    whole(91, Private, Unconfirmed),
+    whole(101, Private, Confirmed),
+    whole(102, Private, Confirmed),
+    whole(103, Private, Confirmed),
+    whole(104, Private, Confirmed),
+    whole(105, Private, Confirmed),
+    whole(107, Private, Confirmed),
+    whole(114, Key, Confirmed),
+    whole(115, Key, Confirmed),
     whole(124, Private, Unconfirmed),
-    whole(135, Key, Confirmed),
-    whole(161, Key, Unconfirmed),
+    whole(135, Key, Unconfirmed),
+    whole(161, Private, Unconfirmed),
     whole(166, Private, Unconfirmed),
     whole(167, Private, Unconfirmed),
     whole(168, Private, Unconfirmed),
     whole(169, Private, Unconfirmed),
-    whole(174, Key, Confirmed),
-    whole(265, Key, Unconfirmed),
-    whole(563, Key, Confirmed),
-    whole(569, Key, Confirmed),
-    whole(576, Key, Confirmed),
-    whole(605, Key, Confirmed),
+    whole(174, Key, Unconfirmed),
+    whole(265, Identity, Unconfirmed),
+    whole(508, Private, Unconfirmed),
+    whole(521, Private, Unconfirmed),
+    whole(523, Private, Unconfirmed),
+    whole(563, Key, Unconfirmed),
+    whole(569, Key, Unconfirmed),
+    whole(576, Key, Unconfirmed),
+    whole(605, Key, Unconfirmed),
 ];
 
 /// The spans. No password span is declared for the older family or its variants: the place of their default
 /// passwords is not known.
 pub const SPANS: &[Span] = &[
-    span(1, 0x34, 176, Identity, Unconfirmed, Scope::Both),
+    span(1, 0x34, 176, Identity, Confirmed, Scope::Both),
     span(1, 0x358, 32, Password, Confirmed, Scope::FirstFamily),
     span(1, 0x3C8, 32, Password, Confirmed, Scope::FirstFamily),
     span(84, 0x11, 3, Identity, Unconfirmed, Scope::Both),
-    span(508, 0x28, 32, Key, Unconfirmed, Scope::Both),
-    span(799, 0x10, 6, Identity, Unconfirmed, Scope::FirstFamily),
+    span(799, 0x10, 6, Identity, Confirmed, Scope::FirstFamily),
 ];
 
 /// The serial number in the image header.
@@ -180,10 +188,24 @@ pub struct Hidden {
     pub status: Status,
 }
 
+/// The two ids of a node: the one of the node table and the one of the node header. Damage can hit one of them, so
+/// a node is a listed node when either id is listed.
+fn ids(n: &Node<'_>) -> [u16; 2] {
+    [n.table_id, n.header_id]
+}
+
+/// The two ids of the node differ and one of them is listed: the node is hidden as a whole, and the output says so.
+pub fn is_mismatch(n: &Node<'_>) -> bool {
+    n.table_id != n.header_id
+        && (WHOLE_NODES.iter().any(|w| ids(n).contains(&w.node))
+            || SPANS.iter().any(|s| ids(n).contains(&s.node)))
+}
+
 /// Compute the hidden ranges of an image from its directory and its layout (none: not known). Whole-node ranges
-/// apply in every layout. A span applies when the layout is one it is declared for and the data length of the node
-/// is at least offset + length. When the layout is not known, every node that holds a declared span is hidden as a
-/// whole. A range covers only the bytes inside the image. The result is sorted by position.
+/// apply in every layout. A span applies when the layout is one it is declared for. In a node that ends inside
+/// the span, the range is the part of the span that exists. When the layout is not known, or the two ids of a node
+/// differ, a node that holds a declared span is hidden as a whole. A range names the node by its id in the node table
+/// and covers only the bytes inside the image. The result is sorted by position.
 pub fn hidden_ranges(dir: &Directory<'_>, layout: Option<LayoutId>) -> Vec<Hidden> {
     let mut out = Vec::new();
     for h in HEADER_RANGES {
@@ -214,24 +236,26 @@ pub fn hidden_ranges(dir: &Directory<'_>, layout: Option<LayoutId>) -> Vec<Hidde
                     });
                 }
             };
-            let listed = WHOLE_NODES.iter().find(|w| w.node == n.table_id);
-            if let Some(w) = listed {
+            let mut listed = false;
+            for w in WHOLE_NODES.iter().filter(|w| ids(n).contains(&w.node)) {
                 push(0, inside, w.class, w.status);
+                listed = true;
             }
+            let mut spans = SPANS.iter().filter(|s| ids(n).contains(&s.node));
             match layout {
-                None if listed.is_none() => {
-                    if let Some(s) = SPANS.iter().find(|s| s.node == n.table_id) {
-                        push(0, inside, s.class, s.status);
-                    }
-                }
-                None => {}
-                Some(l) => {
-                    for s in SPANS.iter().filter(|s| s.node == n.table_id) {
-                        if s.scope.applies(l) && u64::from(n.data_len) >= s.offset + s.len {
+                Some(l) if n.table_id == n.header_id => {
+                    for s in spans {
+                        if s.scope.applies(l) {
                             push(s.offset, s.len, s.class, s.status);
                         }
                     }
                 }
+                _ if !listed => {
+                    if let Some(s) = spans.next() {
+                        push(0, inside, s.class, s.status);
+                    }
+                }
+                _ => {}
             }
         }
     }

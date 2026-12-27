@@ -10,8 +10,10 @@ use rigpack_codec::format::walker::{hex, segment, unknown_entry};
 use rigpack_codec::secrets::marker;
 use serde_json::{json, Map, Value};
 
-use super::{hidden_ranges, Hidden, Place};
-use crate::image::{read_directory, DirectoryError, RecordClass, HEADER_LEN};
+use super::{hidden_ranges, is_mismatch, Hidden, Place};
+use crate::image::{
+    read_directory, record_limit, DirectoryError, RecordClass, HEADER_LEN, NODE_HEADER_LEN,
+};
 use crate::layout::{self, decode_record, DecodedRecord, FieldDecl};
 
 /// For whom the output is.
@@ -248,11 +250,19 @@ pub fn render(
     let header_bytes = bytes.get(..HEADER_LEN).unwrap_or(bytes);
     let header = cx.record("header", HEADER_FIELDS, header_bytes, 0);
 
+    // nodes can share the same bytes, so the bytes outside the records have the limit that the reader has for records
+    let mut left = record_limit(bytes.len());
     let mut modules = Vec::new();
     for m in &dir.modules {
         let mut nodes = Vec::new();
         for n in &m.nodes {
             let name = format!("node-{}", n.table_id);
+            let mut find = |kind: &str| {
+                findings.push(json!({"kind": kind, "module": m.id, "node": n.table_id}))
+            };
+            if is_mismatch(n) {
+                find("node_id_mismatch");
+            }
             let fields = layout::declared_fields(resolution.layout, n.table_id);
             let mut records = Vec::new();
             for r in &n.records {
@@ -262,7 +272,10 @@ pub fn render(
                 let mut v = cx.record(&name, fields, r.bytes, base);
                 if let Value::Object(o) = &mut v {
                     o.insert("index".into(), r.index.into());
-                    o.insert("class".into(), class_name(r.class).into());
+                    // the class tells if the content is blank, so shared output leaves it out
+                    if audience == Audience::Local {
+                        o.insert("class".into(), class_name(r.class).into());
+                    }
                     o.insert("position".into(), base.into());
                     o.insert("length".into(), r.bytes.len().into());
                 }
@@ -270,8 +283,19 @@ pub fn render(
             }
             // the bytes that no given record holds: a node without a record length, or a cut record
             let covered = n.records.iter().map(|r| r.bytes.len()).sum::<usize>();
-            let rest = (covered < n.data.len())
-                .then(|| cx.pieces(&name, n.data, n.data_position, covered, n.data.len()));
+            let rest = (covered < n.data.len()).then(|| {
+                let length = n.data.len() - covered;
+                match left.checked_sub(NODE_HEADER_LEN + length as u64) {
+                    Some(l) => {
+                        left = l;
+                        cx.pieces(&name, n.data, n.data_position, covered, n.data.len())
+                    }
+                    None => {
+                        find("output_limit");
+                        vec![json!({"name": name, "offset": covered, "length": length})]
+                    }
+                }
+            });
             nodes.push(json!({
                 "node": n.table_id,
                 "position": n.position,
