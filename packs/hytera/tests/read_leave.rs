@@ -93,7 +93,7 @@ fn the_proto_module_has_no_session_loop_of_its_own() {
 
 // REQ-16
 #[test]
-fn a_lost_enter_answer_tells_the_user_to_switch_the_radio_off_and_on() {
+fn the_enter_hint_says_to_switch_the_radio_off_and_on() {
     assert!(proto::LOST_ENTER_HINT.contains("off and on"));
 }
 
@@ -362,20 +362,50 @@ fn a_failed_or_lost_enter_asks_for_no_leave() {
     }
 }
 
-// REQ-16
+// REQ-16. A kit gap: after a failure the kit joins all bytes that follow the leave frame and gives them to the pack
+// as one piece, so a late answer hides the good leave answer behind it.
 #[test]
-fn a_late_block_answer_before_the_leave_answer_is_not_taken_for_it() {
+fn a_late_answer_after_a_failure_hides_the_good_leave_answer() {
     let (mut m, c) = machine();
     let mut radio = FakeRadio::failing(0x01C6, Fail::LateBeforeLeave);
     let ran = drive(&mut m, &c, &mut radio, 3);
-    assert!(matches!(ran.end, Action::Failed(_)));
+    assert_eq!(ran.failure(), (Reason::Timeout, "block".to_string()));
     let answers = leave_exchange(&m, &mut radio);
     assert_eq!(answers.len(), 2);
-    assert!(
-        !m.accepts_leave_answer(&answers[0]),
-        "the late block answer"
+    assert!(m.accepts_leave_answer(&answers[1]), "good on its own");
+    let mut heard = Vec::new();
+    for a in &answers {
+        heard.extend(a);
+        assert!(!m.accepts_leave_answer(&heard));
+    }
+    assert_eq!(radio.leaves(), 1);
+}
+
+// REQ-16. The same kit gap after a complete read: the first answer after the leave frame decides.
+#[test]
+fn a_late_answer_before_the_leave_answer_fails_a_complete_read() {
+    let (mut m, c) = machine();
+    let mut radio = FakeRadio::failing(0x01C6, Fail::LateBeforeLeave);
+    let ran = drive(&mut m, &c, &mut radio, 0);
+    assert_eq!(
+        ran.failure(),
+        (Reason::UnexpectedAnswer, "leave".to_string())
     );
-    assert!(m.accepts_leave_answer(&answers[1]), "the leave answer");
+    assert_eq!(radio.leaves(), 1);
+}
+
+// REQ-3. A kit gap: the kit's framing does not refuse bytes behind a frame. Only the pack's assembler does.
+#[test]
+fn the_kit_reads_on_when_extra_bytes_follow_an_answer() {
+    for opcode in [0x01C5, 0x01D3, 0x01C7, 0x01C6] {
+        let (mut m, c) = machine();
+        let mut radio = FakeRadio::failing(opcode, Fail::ExtraBytes);
+        let ran = drive(&mut m, &c, &mut radio, 0);
+        let Action::Done(Outcome::Image(image)) = &ran.end else {
+            panic!("{opcode:#06x}: {:?}", ran.end)
+        };
+        assert_eq!(image[..], radio.stream[..], "{opcode:#06x}");
+    }
 }
 
 // REQ-16

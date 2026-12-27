@@ -212,7 +212,9 @@ impl FakeRadio {
         let payload = &request[17..request.len() - 2];
         let body: Vec<u8> = match op {
             0x0205 => [vec![0; 8], vec![9; 32]].concat(),
-            0x0203 | 0x0201 => vec![0; 72],
+            0x0203 => vec![0; 72],
+            // the string answer repeats the index of the request
+            0x0201 => [vec![0; 4], vec![payload[0], 0, 0, 0], vec![0; 64]].concat(),
             0x01C5 => [vec![0, 0], 185u16.to_le_bytes().to_vec(), vec![5; 185]].concat(),
             0x01D3 => [
                 vec![0, 0],

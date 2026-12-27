@@ -97,10 +97,23 @@ impl std::error::Error for AnswerError {}
 /// An assembler that knows the step of the pending request names it in its errors, so that a bad enter answer gets
 /// the hint to switch the radio off and on. A lost enter answer never reaches the assembler: it ends with the kit's
 /// timeout error, without the hint.
-#[derive(Debug, Default)]
+///
+/// The kit's session assembles by its own framing and does not use this type: it does not refuse extra bytes (a kit
+/// gap, `read-gate` H4.7).
+#[derive(Default)]
 pub struct Assembler {
     buffer: Vec<u8>,
     step: Option<Step>,
+}
+
+/// Lengths only: the buffer can hold the serial number or the codeplug.
+impl fmt::Debug for Assembler {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Assembler")
+            .field("buffered", &self.buffer.len())
+            .field("step", &self.step)
+            .finish()
+    }
 }
 
 impl Assembler {
@@ -163,6 +176,8 @@ struct Pending {
     opcode: Option<u16>,
     /// The address and length of a block read.
     block: Option<(u32, u16)>,
+    /// The index of a string query.
+    index: Option<u8>,
     connect: bool,
 }
 
@@ -202,6 +217,7 @@ impl AnswerChecker {
                 step,
                 opcode: None,
                 block: None,
+                index: None,
                 connect: true,
             });
             return;
@@ -221,6 +237,7 @@ impl AnswerChecker {
             step,
             opcode,
             block,
+            index: request.get(17).copied().filter(|_| opcode == Some(0x0201)),
             connect: false,
         });
     }
@@ -397,16 +414,24 @@ fn form_checks(p: Pending, payload: &[u8]) -> Result<(), AnswerError> {
             }
         }
         op @ (0x0205 | 0x0203 | 0x0201) => {
+            if let Some(s) = status.filter(|s| *s != 0) {
+                return Err(status_error(s, p.step));
+            }
             let good = if op == 0x0205 { 40 } else { 72 };
             if payload.len() != good {
-                return match status {
-                    Some(s) if s != 0 => Err(status_error(s, p.step)),
-                    _ => Err(length("the identity answer has a wrong size")),
-                };
+                return Err(length("the identity answer has a wrong size"));
             }
             if op == 0x0205 && payload[..8].iter().any(|b| *b != 0) {
                 return Err(length(
                     "the identity block does not start with eight zero bytes",
+                ));
+            }
+            // A late answer to another index has the same opcode and size, and its number can be in the window.
+            if op == 0x0201 && p.index.map(u32::from) != Some(le32(4)) {
+                return Err(AnswerError::new(
+                    None,
+                    "index",
+                    "the string answer does not repeat the index of the request",
                 ));
             }
         }

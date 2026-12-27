@@ -16,7 +16,7 @@ The line "# step" before a group names the step the answers belong to (connect, 
 query_block, enter, prepare, block, leave); it is a comment for the reader and the tests read the name column.
 
 Check names: outer-start, outer-version, outer-block, outer-source, outer-destination, outer-length,
-outer-checksum, inner-type, inner-length, inner-checksum, inner-end, opcode, status, length.
+outer-checksum, inner-type, inner-length, inner-checksum, inner-end, opcode, status, length, index.
 """
 import os
 import struct
@@ -124,6 +124,8 @@ def build():
     good["query_block"] = answer(0x0205, bytes(8) + synthetic_data(32, 1))
     good["query_model"] = answer(0x0203, text72(0, "SYNTH-MODEL", "kind"))
     good["query_string"] = answer(0x0201, text72(0, "SYNTH-STRING", "index"))
+    for index in (4, 9):
+        good["query_string_%d" % index] = answer(0x0201, text72(index, "SYNTH-STRING", "index"))
     good["enter"] = answer(0x01C5, bytes([0, 0]) + struct.pack("<H", 185) + synthetic_data(185, 2))
     good["enter_n7"] = answer(0x01C5, bytes([0, 0]) + struct.pack("<H", 7) + synthetic_data(7, 3))
     good["prepare"] = answer(0x01D3, bytes([0, 0]) + struct.pack("<II", 100000, 4500000))
@@ -179,6 +181,9 @@ def build():
     bad("echo_length", "length", answer(0x01C7, bytes(echo)))
     bad("enter_n_disagrees", "length",
         answer(0x01C5, bytes([0, 0]) + struct.pack("<H", 186) + synthetic_data(185, 2)))
+    # answers to the string query with index 4: the index of another query, then one wrong upper byte each
+    for name, index in (("other", 0), ("byte5", 0x104), ("byte6", 0x10004), ("byte7", 0x1000004)):
+        bad("query_string_4_" + name, "index", answer(0x0201, text72(index, "SYNTH-STRING", "index")))
     bad("leave_wrong_byte", "length", answer(0x01C6, b"\x00\x00"))
     for op in (0x10, 0xFC, 0xFB, 0xFA):
         bad("outer_opcode_%02X" % op, "outer-opcode", outer_packet(4, op, RADIO, HOST, 1, inner_frame(0x81C7, payload)))

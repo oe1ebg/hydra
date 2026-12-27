@@ -48,6 +48,13 @@ fn checker_for(step: Step) -> AnswerChecker {
     c
 }
 
+/// A checker that has sent the string query of `index` after a connect.
+fn string_checker(index: u8) -> AnswerChecker {
+    let mut c = connected();
+    c.expect(Step::QueryString, &request(0x0201, &[index]));
+    c
+}
+
 fn block_checker(address: u32, length: u16) -> AnswerChecker {
     let mut c = AnswerChecker::new();
     c.expect(Step::Block, &block_request(address, length));
@@ -143,21 +150,19 @@ fn each_good_answer_is_accepted_and_each_bad_one_names_its_check() {
         let step = step_of(&line.name);
         match line.kind.as_str() {
             "good" if !line.name.starts_with("status_error") && line.name != "not_supported" => {
-                let step = if line.name.starts_with("query_string") {
-                    Step::QueryString
-                } else {
-                    step
-                };
-                let mut c = if line.name == "block_short" {
-                    block_checker(0, 16)
-                } else {
-                    checker_for(step)
+                let mut c = match line.name.as_str() {
+                    "block_short" => block_checker(0, 16),
+                    "query_string_4" => string_checker(4),
+                    "query_string_9" => string_checker(9),
+                    _ => checker_for(step),
                 };
                 c.check(&line.bytes)
                     .unwrap_or_else(|e| panic!("{}: {e}", line.name));
             }
             "bad" => {
-                let mut c = if step == Step::Block {
+                let mut c = if line.name.starts_with("query_string_4") {
+                    string_checker(4)
+                } else if step == Step::Block {
                     block_checker(4660, 256)
                 } else {
                     checker_for(step)
@@ -212,6 +217,76 @@ fn a_good_answer_must_have_its_exact_length() {
     }
     let mut c = checker_for(Step::Prepare);
     assert!(c.check(&answer(0x01D3, &[0; 9], 1)).is_err());
+}
+
+// REQ-5
+#[test]
+fn an_identity_answer_of_full_size_with_an_error_status_is_refused() {
+    for (opcode, step, len) in [
+        (0x0205u16, Step::QueryBlock, 40usize),
+        (0x0203, Step::QueryModel, 72),
+        (0x0201, Step::QueryString, 72),
+    ] {
+        let mut payload = vec![0; len];
+        payload[0] = 5;
+        let err = checker_for(step)
+            .check(&answer(opcode, &payload, 1))
+            .unwrap_err();
+        assert_eq!(
+            (err.check(), err.status(), err.step()),
+            ("status", Some(5), Some(step)),
+            "{opcode:04X}"
+        );
+    }
+}
+
+// REQ-4
+#[test]
+fn a_string_answer_must_repeat_the_index_of_the_request() {
+    for (index, name) in [
+        (0, "query_string"),
+        (4, "query_string_4"),
+        (9, "query_string_9"),
+    ] {
+        string_checker(index)
+            .check(&transcript("good", name))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    for name in ["other", "byte5", "byte6", "byte7"] {
+        let err = string_checker(4)
+            .check(&transcript("bad", &format!("query_string_4_{name}")))
+            .unwrap_err();
+        assert_eq!(err.check(), "index", "{name}");
+        assert_eq!(err.step(), Some(Step::QueryString));
+        assert!(!err.may_retry(), "{name}");
+    }
+    // the answer to index 0 is late: it is refused while 4 is pending, and the answer to 4 is accepted after it
+    let mut c = string_checker(0);
+    c.expect(Step::QueryString, &request(0x0201, &[4]));
+    let err = c.check(&transcript("good", "query_string")).unwrap_err();
+    assert_eq!(err.check(), "index");
+    let mut payload = vec![0; 72];
+    payload[4] = 4;
+    c.check(&answer(0x0201, &payload, 2)).unwrap();
+}
+
+// REQ-4
+#[test]
+fn the_identity_block_must_start_with_eight_zero_bytes() {
+    // byte 0 is the status, which has its own error
+    for i in 1..8 {
+        let mut payload = vec![0; 40];
+        payload[i] = 1;
+        let err = checker_for(Step::QueryBlock)
+            .check(&answer(0x0205, &payload, 1))
+            .unwrap_err();
+        assert_eq!(err.check(), "length", "byte {i}");
+    }
+    let mut payload = vec![0; 40];
+    payload[8] = 1;
+    checker_for(Step::QueryBlock)
+        .check(&answer(0x0205, &payload, 1))
+        .unwrap();
 }
 
 // REQ-12
@@ -390,6 +465,15 @@ fn packet_numbers_follow_the_window() {
     assert_eq!(numbered(&mut c, 9).unwrap_err(), "number");
 }
 
+// REQ-6
+#[test]
+fn an_accepted_answer_starts_the_window_again() {
+    let mut c = connected();
+    assert_eq!(numbered(&mut c, 1), Ok(()));
+    // one request since the answer 1, so only 2 is in the window
+    assert_eq!(numbered(&mut c, 3).unwrap_err(), "number");
+}
+
 // REQ-5, REQ-6
 #[test]
 fn the_leave_answer_number_is_not_checked_and_its_status_error_names_the_status() {
@@ -484,6 +568,21 @@ fn errors_name_the_step_and_the_check_and_hold_no_payload() {
             assert!(!text.contains("195, 90, 150"), "{text}");
             assert!(!text.contains("0xC3"), "{text}");
         }
+    }
+}
+
+// REQ-9
+#[test]
+fn the_debug_text_of_the_assembler_holds_the_length_and_no_byte() {
+    let mut a = Assembler::for_step(Step::Enter);
+    let mut part = answer(0x01C5, &[0xC3; 40], 1);
+    part.truncate(30);
+    assert_eq!(a.push(&part).unwrap(), None);
+    for text in [format!("{a:?}"), format!("{a:#?}")] {
+        assert!(text.contains("30"), "{text}");
+        assert!(text.contains("Enter"), "{text}");
+        assert!(!text.contains("195"), "{text}");
+        assert!(!text.to_lowercase().contains("c3"), "{text}");
     }
 }
 
