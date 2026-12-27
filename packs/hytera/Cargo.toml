@@ -3,6 +3,7 @@ name = "hydra-pack"
 description = "The Hytera pack of hydra: radio facts and radio-specific code for the rigpack kit"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [dependencies]
