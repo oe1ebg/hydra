@@ -1,8 +1,158 @@
 {
  "schema_version": "1.0.0",
  "spec_version": "0.1.0",
- "formats": [],
- "regions": [],
+ "formats": [
+  {
+   "key": "hytera_image",
+   "name": "Hytera image",
+   "radio": "hytera-first-family",
+   "doc": "The raw image of a radio: header, then modules with nodes. The layout is chosen from the node directory.",
+   "evidence": "E",
+   "source": [
+    "vendor-file"
+   ],
+   "layouts": [
+    {
+     "name": "first_family",
+     "size": 200,
+     "variable": true,
+     "doc": "First family: the record lengths of the deciding nodes are those of its declaration."
+    },
+    {
+     "name": "older_family",
+     "size": 200,
+     "variable": true,
+     "doc": "Older family."
+    },
+    {
+     "name": "older_variant_a",
+     "size": 200,
+     "variable": true,
+     "doc": "Variant A of the older family (unconfirmed)."
+    },
+    {
+     "name": "older_variant_b",
+     "size": 200,
+     "variable": true,
+     "doc": "Variant B of the older family (unconfirmed)."
+    }
+   ],
+   "params": {
+    "doc": "Layouts are chosen from the node directory: the record length (data length divided by record count) of nodes 38, 39, 36, 35 and the contacts node (704 or 42).",
+    "layout_decision": {
+     "first_family": {
+      "evidence": "C",
+      "source": [
+       "vendor-file"
+      ],
+      "record_lengths": {
+       "38": 120,
+       "39": 100,
+       "704": 160,
+       "36": 40,
+       "35": 3598
+      }
+     },
+     "older_family": {
+      "evidence": "C",
+      "source": [
+       "vendor-file"
+      ],
+      "record_lengths": {
+       "38": 96,
+       "39": 100,
+       "42": 48,
+       "36": 40,
+       "35": 3598
+      }
+     },
+     "older_variant_a": {
+      "evidence": "E",
+      "source": [
+       "vendor-file"
+      ],
+      "record_lengths": {
+       "38": 80,
+       "39": 76,
+       "42": 48,
+       "36": 40,
+       "35": 3598
+      }
+     },
+     "older_variant_b": {
+      "evidence": "E",
+      "source": [
+       "vendor-file"
+      ],
+      "record_lengths": {
+       "38": 84,
+       "39": 76,
+       "42": 48,
+       "36": 40,
+       "35": 3598
+      }
+     }
+    }
+   }
+  }
+ ],
+ "regions": [
+  {
+   "key": "hytera_image.header_before_serial",
+   "format": "hytera_image",
+   "layouts": [
+    "first_family",
+    "older_family",
+    "older_variant_a",
+    "older_variant_b"
+   ],
+   "offset": 0,
+   "size": 92,
+   "kind": "structure",
+   "name": "Header before the serial number",
+   "evidence": "E",
+   "source": [
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "hytera_image.header_serial",
+   "format": "hytera_image",
+   "layouts": [
+    "first_family",
+    "older_family",
+    "older_variant_a",
+    "older_variant_b"
+   ],
+   "offset": 92,
+   "size": 16,
+   "kind": "unknown",
+   "name": "Serial number",
+   "evidence": "C",
+   "source": [
+    "vendor-file"
+   ],
+   "secret": true
+  },
+  {
+   "key": "hytera_image.header_after_serial",
+   "format": "hytera_image",
+   "layouts": [
+    "first_family",
+    "older_family",
+    "older_variant_a",
+    "older_variant_b"
+   ],
+   "offset": 108,
+   "size": 92,
+   "kind": "structure",
+   "name": "Header after the serial number",
+   "evidence": "E",
+   "source": [
+    "vendor-file"
+   ]
+  }
+ ],
  "records": [],
  "fields": []
 }

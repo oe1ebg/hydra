@@ -1,0 +1,322 @@
+//! The output of an image (capability `secret-data`): a document in the kit's form, where every hidden range is the
+//! kit's redaction marker `{"redacted": true}` and the unknown bytes are the kit's `unknown_hex` entries.
+//!
+//! Two audiences. `Local` is the output for the person who owns the image: it shows the unknown bytes, and it shows
+//! the hidden ranges only with the option `reveal_hidden`. `Shared` is the output for another person: it never shows
+//! a hidden range, and it shows no content of a region with no declared meaning, only its place and length. The
+//! image buffer is never changed.
+
+use rigpack_codec::format::walker::{hex, segment, unknown_entry};
+use rigpack_codec::secrets::marker;
+use serde_json::{json, Map, Value};
+
+use super::{hidden_ranges, Hidden, Place};
+use crate::image::{read_directory, DirectoryError, RecordClass, HEADER_LEN};
+use crate::layout::{self, decode_record, DecodedRecord, FieldDecl};
+
+/// For whom the output is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Audience {
+    /// The owner of the image, on their own machine.
+    Local,
+    /// Another person.
+    Shared,
+}
+
+impl Audience {
+    pub fn name(self) -> &'static str {
+        match self {
+            Audience::Local => "local",
+            Audience::Shared => "shared",
+        }
+    }
+}
+
+/// The options of the output.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Show the hidden ranges in local output. Off by default. Shared output ignores it.
+    pub reveal_hidden: bool,
+}
+
+/// The fields of the image header that the pack knows apart from the hidden range: the start of the directory header
+/// (module count, format flag and the ASCII magic), the model code, the model string, the firmware version and the
+/// position of the module table. Every other header byte is an unknown byte.
+const HEADER_FIELDS: &[FieldDecl] = &[
+    FieldDecl {
+        name: "directory_start",
+        offset: 0,
+        len: 6,
+    },
+    FieldDecl {
+        name: "model_code",
+        offset: 0x0B,
+        len: 16,
+    },
+    FieldDecl {
+        name: "model_string",
+        offset: 0x3C,
+        len: 28,
+    },
+    FieldDecl {
+        name: "firmware_version",
+        offset: 0x6C,
+        len: 12,
+    },
+    FieldDecl {
+        name: "module_table_position",
+        offset: 0xC4,
+        len: 4,
+    },
+];
+
+/// A zero run of at least this length is a zero piece of the unknown bytes.
+const MIN_ZERO: usize = 8;
+
+struct Cx {
+    audience: Audience,
+    show_hidden: bool,
+    /// The hidden ranges as sorted, merged (start, end) pairs in the image.
+    ranges: Vec<(u64, u64)>,
+}
+
+impl Cx {
+    fn overlaps(&self, start: u64, end: u64) -> bool {
+        self.ranges.iter().any(|&(a, b)| a < end && start < b)
+    }
+
+    /// The unknown bytes `buf[from..to]` of a buffer that starts at image position `base`, split at the hidden ranges.
+    fn pieces(&self, name: &str, buf: &[u8], base: u64, from: usize, to: usize) -> Vec<Value> {
+        let to = to.min(buf.len());
+        let mut out = Vec::new();
+        let mut cursor = from;
+        let (lo, hi) = (
+            base.saturating_add(from as u64),
+            base.saturating_add(to as u64),
+        );
+        for &(a, b) in &self.ranges {
+            if b <= lo || a >= hi {
+                continue;
+            }
+            let a = (a.max(lo) - base) as usize;
+            let b = (b.min(hi) - base) as usize;
+            if cursor < a {
+                self.visible(name, buf, cursor, a, &mut out);
+            }
+            self.hidden(name, buf, a, b, &mut out);
+            cursor = b;
+        }
+        if cursor < to {
+            self.visible(name, buf, cursor, to, &mut out);
+        }
+        out
+    }
+
+    fn visible(&self, name: &str, buf: &[u8], a: usize, b: usize, out: &mut Vec<Value>) {
+        match self.audience {
+            Audience::Local => {
+                for (o, l, zero) in segment(buf, a, b, MIN_ZERO) {
+                    out.push(unknown_entry(name, o, &buf[o..o + l], zero));
+                }
+            }
+            // a region with no declared meaning: its place and length only
+            Audience::Shared => out.push(json!({"name": name, "offset": a, "length": b - a})),
+        }
+    }
+
+    fn hidden(&self, name: &str, buf: &[u8], a: usize, b: usize, out: &mut Vec<Value>) {
+        if self.show_hidden {
+            self.visible(name, buf, a, b, out);
+        } else {
+            out.push(json!({"name": name, "offset": a, "length": b - a, "unknown_hex": marker()}));
+        }
+    }
+
+    fn field(&self, f: &layout::DecodedField<'_>, base: u64) -> Value {
+        let mut m = Map::new();
+        m.insert("name".into(), f.name.into());
+        m.insert("offset".into(), f.offset.into());
+        m.insert("length".into(), f.len.into());
+        match f.value {
+            None => {
+                m.insert("absent".into(), true.into());
+            }
+            Some(v) => {
+                let start = base.saturating_add(f.offset as u64);
+                let secret = self.overlaps(start, start.saturating_add(f.len as u64));
+                let shown = if secret && !self.show_hidden {
+                    marker()
+                } else {
+                    hex(v).into()
+                };
+                m.insert("hex".into(), shown);
+            }
+        }
+        Value::Object(m)
+    }
+
+    fn record(&self, name: &str, fields: &[FieldDecl], buf: &[u8], base: u64) -> Value {
+        let d: DecodedRecord<'_> = decode_record(fields, buf);
+        let mut unknown = Vec::new();
+        for s in &d.unknown {
+            unknown.extend(self.pieces(name, buf, base, s.offset, s.offset + s.len));
+        }
+        json!({
+            "fields": d.fields.iter().map(|f| self.field(f, base)).collect::<Vec<_>>(),
+            "unknown": unknown,
+        })
+    }
+}
+
+/// The document of one buffer (a record, or the header) that starts at image position `base`: its declared fields
+/// and its unknown bytes, with the hidden ranges applied for the audience. A field or an unknown-bytes entry that
+/// overlaps a hidden range shows the marker for the overlapping bytes and keeps its place and length.
+pub fn render_buffer(
+    name: &str,
+    fields: &[FieldDecl],
+    buf: &[u8],
+    base: u64,
+    hidden: &[Hidden],
+    audience: Audience,
+    options: &Options,
+) -> Value {
+    let cx = Cx {
+        audience,
+        show_hidden: audience == Audience::Local && options.reveal_hidden,
+        ranges: merge(hidden),
+    };
+    cx.record(name, fields, buf, base)
+}
+
+fn merge(ranges: &[Hidden]) -> Vec<(u64, u64)> {
+    let mut v: Vec<(u64, u64)> = ranges
+        .iter()
+        .map(|h| (h.position, h.position.saturating_add(h.length)))
+        .collect();
+    v.sort();
+    let mut out: Vec<(u64, u64)> = Vec::new();
+    for (a, b) in v {
+        match out.last_mut() {
+            Some(last) if a <= last.1 => last.1 = last.1.max(b),
+            _ => out.push((a, b)),
+        }
+    }
+    out
+}
+
+fn class_name(c: RecordClass) -> &'static str {
+    match c {
+        RecordClass::Live => "live",
+        RecordClass::Stale => "stale",
+        RecordClass::Empty => "empty",
+        RecordClass::Unlisted => "unlisted",
+    }
+}
+
+/// The document of an image for an audience. An image that is not an image gives the refusal of the directory reader.
+pub fn render(
+    bytes: &[u8],
+    audience: Audience,
+    options: &Options,
+) -> Result<Value, DirectoryError> {
+    let dir = read_directory(bytes)?;
+    let resolution = layout::resolve(&dir);
+    let hidden = hidden_ranges(&dir, resolution.layout);
+    let show_hidden = audience == Audience::Local && options.reveal_hidden;
+    let cx = Cx {
+        audience,
+        show_hidden,
+        ranges: merge(&hidden),
+    };
+
+    let mut findings: Vec<Value> = dir
+        .findings
+        .iter()
+        .map(|f| json!({"kind": f.kind.name(), "module": f.module, "node": f.node}))
+        .collect();
+    for f in &resolution.findings {
+        let mut m = Map::new();
+        m.insert("kind".into(), f.kind.name().into());
+        if let Some(l) = f.layout {
+            m.insert("layout".into(), l.name().into());
+            m.insert("family".into(), l.family().into());
+            m.insert("status".into(), layout::declaration(l).status.name().into());
+        }
+        findings.push(Value::Object(m));
+    }
+
+    let header_bytes = bytes.get(..HEADER_LEN).unwrap_or(bytes);
+    let header = cx.record("header", HEADER_FIELDS, header_bytes, 0);
+
+    let mut modules = Vec::new();
+    for m in &dir.modules {
+        let mut nodes = Vec::new();
+        for n in &m.nodes {
+            let name = format!("node-{}", n.table_id);
+            let fields = layout::declared_fields(resolution.layout, n.table_id);
+            let mut records = Vec::new();
+            for r in &n.records {
+                let base = n
+                    .data_position
+                    .saturating_add((r.index as u64).saturating_mul(r.bytes.len() as u64));
+                let mut v = cx.record(&name, fields, r.bytes, base);
+                if let Value::Object(o) = &mut v {
+                    o.insert("index".into(), r.index.into());
+                    o.insert("class".into(), class_name(r.class).into());
+                    o.insert("position".into(), base.into());
+                    o.insert("length".into(), r.bytes.len().into());
+                }
+                records.push(v);
+            }
+            // the bytes that no given record holds: a node without a record length, or a cut record
+            let covered = n.records.iter().map(|r| r.bytes.len()).sum::<usize>();
+            let rest = (covered < n.data.len())
+                .then(|| cx.pieces(&name, n.data, n.data_position, covered, n.data.len()));
+            nodes.push(json!({
+                "node": n.table_id,
+                "position": n.position,
+                "data_position": n.data_position,
+                "data_length": n.data_len,
+                "record_count": n.record_count,
+                "record_length": n.record_len,
+                "records": records,
+                "rest": rest.map(|r| json!({"offset": covered, "unknown": r})),
+            }));
+        }
+        modules.push(json!({"module": m.id, "nodes": nodes}));
+    }
+
+    let hidden_list: Vec<Value> = hidden
+        .iter()
+        .map(|h| {
+            let mut o = Map::new();
+            o.insert("class".into(), h.class.name().into());
+            o.insert("status".into(), h.status.name().into());
+            match h.place {
+                Place::Header => {
+                    o.insert("place".into(), "header".into());
+                }
+                Place::Node { module, node } => {
+                    o.insert("place".into(), "node".into());
+                    o.insert("module".into(), module.into());
+                    o.insert("node".into(), node.into());
+                }
+            }
+            o.insert("position".into(), h.position.into());
+            o.insert("length".into(), h.length.into());
+            Value::Object(o)
+        })
+        .collect();
+
+    let mut doc = Map::new();
+    doc.insert("audience".into(), audience.name().into());
+    doc.insert("layout".into(), resolution.name().into());
+    if show_hidden {
+        doc.insert("hidden_values_included".into(), true.into());
+    }
+    doc.insert("findings".into(), findings.into());
+    doc.insert("hidden_ranges".into(), hidden_list.into());
+    doc.insert("header".into(), header);
+    doc.insert("modules".into(), modules.into());
+    Ok(Value::Object(doc))
+}
