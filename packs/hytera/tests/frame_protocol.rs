@@ -9,7 +9,11 @@ use support::*;
 fn step_of(name: &str) -> Step {
     match name {
         "connect" => Step::Connect,
-        "enter" | "enter_n7" | "status_error_enter" | "status_error_enter_3" => Step::Enter,
+        "enter"
+        | "enter_n7"
+        | "enter_n_disagrees"
+        | "status_error_enter"
+        | "status_error_enter_3" => Step::Enter,
         "prepare" => Step::Prepare,
         "leave" | "leave_wrong_byte" => Step::Leave,
         "query_block" => Step::QueryBlock,
@@ -144,7 +148,11 @@ fn each_good_answer_is_accepted_and_each_bad_one_names_its_check() {
                 } else {
                     step
                 };
-                let mut c = checker_for(step);
+                let mut c = if line.name == "block_short" {
+                    block_checker(0, 16)
+                } else {
+                    checker_for(step)
+                };
                 c.check(&line.bytes)
                     .unwrap_or_else(|e| panic!("{}: {e}", line.name));
             }
@@ -246,7 +254,13 @@ fn status_errors_name_the_step_and_the_status_and_are_not_retried() {
             checker_for(step)
         };
         let err = c.check(&transcript("good", name)).unwrap_err();
-        assert_eq!(err.check(), "status", "{name}");
+        // Status 2 and 3 of the enter step are the password error (next test).
+        let expected = if step == Step::Enter {
+            "password"
+        } else {
+            "status"
+        };
+        assert_eq!(err.check(), expected, "{name}");
         assert_eq!(err.step(), Some(step));
         let text = err.to_string();
         assert!(text.contains(step.name()), "{text}");
