@@ -119,7 +119,8 @@ Tests: `the_read_is_declared_with_the_kits_prepared_read_members`
 
 #### Scenario: Lost enter answer
 - **WHEN** the enter answer is lost
-- **THEN** the error tells the user to switch the radio off and on, because the kit sends no leave frame then
+- **THEN** the kit ends the session with its own timeout error, without the hint to switch the radio off and on, because the pack cannot attach a hint to a lost answer; this is reported and not worked around
+- **AND** a bad enter answer (an answer error of the pack) carries the hint to switch the radio off and on
 
 #### Scenario: Kit gaps
 - **WHEN** the design is read

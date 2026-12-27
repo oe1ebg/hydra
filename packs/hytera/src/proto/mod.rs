@@ -26,8 +26,9 @@ pub const MIN_FRAME: usize = 12;
 /// The largest outer packet: a block answer of 1500 data bytes (12 + 7 + 13 + 1500).
 pub const MAX_FRAME: usize = 1532;
 
-/// The hint of the error when the enter answer is lost or bad. The kit sends no leave frame in that case, so the
-/// radio may still be in its read mode.
+/// The hint of the error when the enter answer is bad. The kit sends no leave frame in that case, so the radio may
+/// still be in its read mode. A lost enter answer ends with the kit's timeout error, which the pack cannot extend: it
+/// has no hint (a kit gap, reported and not worked around).
 pub const LOST_ENTER_HINT: &str =
     "the radio may still be in its read mode: switch the radio off and on before the next session";
 

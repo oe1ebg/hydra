@@ -486,7 +486,7 @@ fn each_fault_image_gives_the_findings_of_its_manifest_entry() {
         .into_iter()
         .filter(|e| e["file"].starts_with("dir_fault_"))
         .collect();
-    assert_eq!(faults.len(), 21);
+    assert_eq!(faults.len(), 23);
     let mut kinds: Vec<String> = faults
         .iter()
         .map(|e| findings_in(&m, &e["file"])[0].0.clone())

@@ -43,5 +43,7 @@ gate rule.
 
 - Kit gaps, reported and not worked around: no leave frame when the enter answer is lost or bad (the error tells
   the user to switch the radio off and on); no connect step before enter in the prepared read; no discard of stale
-  bytes at open. They block a live read, not this change. The owner writes the rigpack issues.
+  bytes at open; no way to attach a pack hint to a timeout or a lost answer at a declared step (a lost enter
+  answer ends with the kit's timeout error and without the hint to switch the radio off and on, while a bad enter
+  answer carries the hint). They block a live read, not this change. The owner writes the rigpack issues.
 - The read allowlist admits ten entries for 0x0A11 and six for 0x0A12 and no more.

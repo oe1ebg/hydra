@@ -95,7 +95,8 @@ impl std::error::Error for AnswerError {}
 /// 12 to 1532 is refused at the header, and bytes behind the frame are an error and are dropped.
 ///
 /// An assembler that knows the step of the pending request names it in its errors, so that a bad enter answer gets
-/// the hint of a lost enter answer.
+/// the hint to switch the radio off and on. A lost enter answer never reaches the assembler: it ends with the kit's
+/// timeout error, without the hint.
 #[derive(Debug, Default)]
 pub struct Assembler {
     buffer: Vec<u8>,
