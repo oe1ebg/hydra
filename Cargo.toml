@@ -5,6 +5,7 @@ members = ["packs/hytera"]
 [workspace.package]
 version = "0.0.0"
 edition = "2021"
+license = "MIT"
 publish = false
 
 # The kit. Every rigpack crate uses this one commit (AGENTS.md, "What this is"). A pin change is its own commit.
