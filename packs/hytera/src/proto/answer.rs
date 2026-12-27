@@ -68,7 +68,13 @@ impl fmt::Display for AnswerError {
         if let Some(s) = self.status {
             write!(f, " (status {s})")?;
         }
-        write!(f, ": {}", self.detail)
+        write!(f, ": {}", self.detail)?;
+        // A bad enter answer leaves the radio's mode unknown, and the kit sends no leave frame then. A password error
+        // is a clear refusal and gets no hint.
+        if self.step == Some(Step::Enter) && self.check != "password" {
+            write!(f, "; {}", super::LOST_ENTER_HINT)?;
+        }
+        Ok(())
     }
 }
 

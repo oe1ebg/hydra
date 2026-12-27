@@ -544,6 +544,44 @@ fn outcome(opcode: u16, mode: Fail, request_bytes: Vec<u8>, step: Step) -> Strin
     }
 }
 
+/// The error of the first failed check of one request, with the fake radio failing at `opcode`.
+fn first_error(
+    opcode: u16,
+    mode: Fail,
+    request_bytes: Vec<u8>,
+    step: Step,
+) -> hydra_pack::proto::AnswerError {
+    let mut radio = FakeRadio::failing(opcode, mode);
+    let mut c = AnswerChecker::new();
+    c.expect(Step::Connect, &connect_request());
+    c.check(&transcript("good", "connect")).unwrap();
+    radio.respond(&connect_request());
+    c.expect(step, &request_bytes);
+    let mut a = Assembler::new();
+    let mut frame = None;
+    for t in radio.respond(&request_bytes) {
+        frame = a.push(&t).unwrap().or(frame);
+    }
+    c.check(&frame.expect("an answer")).unwrap_err()
+}
+
+// REQ-16
+#[test]
+fn a_failed_enter_answer_tells_the_user_to_switch_the_radio_off_and_on() {
+    // A bad enter answer (checksum, form, status) carries the hint; a password error does not need it.
+    for mode in [Fail::OuterChecksum, Fail::InnerChecksum, Fail::Status(1)] {
+        let err = first_error(0x01C5, mode, request(0x01C5, &[0; 17]), Step::Enter);
+        let text = err.to_string();
+        assert!(
+            text.contains(hydra_pack::proto::LOST_ENTER_HINT),
+            "{mode:?}: {text}"
+        );
+    }
+    // Other steps do not carry it.
+    let err = first_error(0x01C7, Fail::Status(1), block_request(0, 16), Step::Block);
+    assert!(!err.to_string().contains(hydra_pack::proto::LOST_ENTER_HINT));
+}
+
 // REQ-18, REQ-4, REQ-5, REQ-6, REQ-3
 #[test]
 fn each_failure_mode_of_the_fake_radio_ends_as_stated() {
