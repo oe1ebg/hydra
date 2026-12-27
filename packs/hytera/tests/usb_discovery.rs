@@ -302,10 +302,17 @@ fn the_pack_source_makes_no_transfer_of_its_own() {
 
 // REQ-7
 #[test]
-fn the_read_allowlist_stays_empty() {
+fn the_write_set_is_empty_and_the_allowlist_holds_the_approved_entries() {
     let protocol = rigpack_proto::Protocol::from_spec(spec()).unwrap();
     let value = spec().dictionary("protocol.json").unwrap();
-    assert!(value.get("read_allowlist").is_none());
-    assert!(value.get("write_set").is_none());
+    match value.get("write_set") {
+        None => {}
+        Some(w) => assert!(w.is_null() || w.as_array().is_some_and(|a| a.is_empty())),
+    }
+    // ten entries for the first family, six for the second platform, none for any other id
+    assert_eq!(hydra_pack::proto::allowlist_entry_count(FIRST), 10);
+    assert_eq!(hydra_pack::proto::allowlist_entry_count(SECOND), 6);
+    assert_eq!(hydra_pack::proto::allowlist_entry_count(UNLISTED), 0);
+    assert_eq!(hydra_pack::proto::allowlist_entry_count(0x1234), 0);
     let _ = protocol;
 }
