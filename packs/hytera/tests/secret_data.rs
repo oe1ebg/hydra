@@ -802,7 +802,13 @@ fn local_output_shows_unknown_bytes_outside_the_ranges_and_loses_no_byte() {
                 .iter()
                 .any(|h| h.position <= p && p < h.position + h.length)
         };
+        // the bytes with no known meaning in the records of the tables are hidden too (capability codeplug-tables)
+        let undecoded = hydra_pack::tables::undecoded_ranges_all(&dir, resolve(&dir).layout);
+        let in_undecoded = |p: u64| undecoded.iter().any(|&(a, b)| a <= p && p < b);
         for (pos, len, shown) in &pieces {
+            if (*pos..*pos + *len).all(in_undecoded) && matches!(shown, Shown::Marker) {
+                continue;
+            }
             if (*pos..*pos + *len).all(outside) && !matches!(shown, Shown::Content(_)) {
                 panic!("{file}: a piece outside every range at {pos} has no content");
             }

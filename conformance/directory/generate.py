@@ -47,11 +47,12 @@ def rand_bytes(tag, n):
 
 
 def node(nid, n, reclen, live=None, sub=False, hdr_id=None, fill=None, junk=False, raw06=0x20, raw0a=0x00A5A5A5,
-         bits0=0, bits4=0, table=True, rnd=None):
+         bits0=0, bits4=0, table=True, rnd=None, recs=None):
     """One node. live=None gives k = 0 (no record is live); else the live physical indices in logical order.
     The entry table has one slot per record, the live ones first; table=False leaves it out of the image. fill maps a physical index to 'zero', 'ff' or 'stale'. bits0 and bits4 are extra bits, without a
-    name, of the u32 at +0x00 and of the u32 at +0x04. rnd is a text: the records are then SHA-256 bytes of it."""
-    return dict(rnd=rnd, id=nid, n=n, reclen=reclen, live=live, sub=sub, hdr_id=nid if hdr_id is None else hdr_id,
+    name, of the u32 at +0x00 and of the u32 at +0x04. rnd is a text: the records are then SHA-256 bytes of it.
+    recs maps a physical index to the bytes of that whole record."""
+    return dict(rnd=rnd, recs=recs or {}, id=nid, n=n, reclen=reclen, live=live, sub=sub, hdr_id=nid if hdr_id is None else hdr_id,
                 fill=fill or {}, junk=junk, raw06=raw06, raw0a=raw0a, bits0=bits0, bits4=bits4, table=table)
 
 
@@ -61,7 +62,10 @@ def build_node(nd):
     records = []
     for i in range(n):
         kind = nd["fill"].get(i)
-        if kind == "zero":
+        if i in nd["recs"]:
+            rec = nd["recs"][i]
+            assert len(rec) == rl
+        elif kind == "zero":
             rec = b"\x00" * rl
         elif kind == "ff":
             rec = b"\xff" * rl
@@ -314,6 +318,203 @@ def put32(img, pos, v):
 
 def get32(img, pos):
     return struct.unpack_from("<I", img, pos)[0]
+
+
+# ---- the tables of the first family: the generator's own statement of the field facts and of the expected output
+
+REDACTED = {"redacted": True}
+KINDS = {0: "digital", 1: "analog"}
+NAME_SPEC = ("name", 32, "name", "confirmed", None, False)
+# node: (offset of the name, name of the table)
+SIMPLE = {38: (0, "digital_channels"), 39: (0, "analog_channels"), 704: (4, "contacts")}
+# (name, offset, type, status, named values, closed)
+Z36 = [("name", 0, "name", "confirmed", None, False), ("member_count", 0x20, "u16", "confirmed", None, False),
+       ("cache_first_member", 0x22, "u16", "unconfirmed", None, False),
+       ("cache_first_kind", 0x24, "u16", "unconfirmed", KINDS, True),
+       ("cache_second_member", 0x26, "u16", "unconfirmed", {0: "none"}, False)]
+Z35 = [("own_slot", 0, "u16", "unconfirmed", None, False), ("member_count", 4, "u16", "confirmed", None, False),
+       ("data_bytes", 6, "u16", "unconfirmed", None, False), ("total_size", 10, "u16", "unconfirmed", None, False)]
+ENTRY_START, ENTRY_WIDTH, LIST_LEN = 14, 4, 3598
+
+
+def name_bytes(text):
+    b = text.encode("utf-16-le") if isinstance(text, str) else text
+    assert len(b) <= 32
+    return b + b"\x00" * (32 - len(b))
+
+
+def put(rec, off, data):
+    rec = bytearray(rec)
+    rec[off:off + len(data)] = data
+    return bytes(rec)
+
+
+def channel_rec(tag, nid, i, rl, name):
+    return put(rand_bytes("%s/%d/%d" % (tag, nid, i), rl), 0, name_bytes(name))
+
+
+def contact_rec(tag, i, name):
+    return put(rand_bytes("%s/704/%d" % (tag, i), 160), 4, name_bytes(name))
+
+
+def zone_rec(tag, i, name, count, c1, ck, c2):
+    return put(put(put(put(put(rand_bytes("%s/36/%d" % (tag, i), 40), 0, name_bytes(name)), 0x20, u16(count)),
+                       0x22, u16(c1)), 0x24, u16(ck)), 0x26, u16(c2))
+
+
+def list_rec(tag, i, own, count, dbytes, total, entries):
+    """entries: the 4-byte entries from the first one on, as (position, kind) pairs; entry e is at 14 + 4 (e - 1)."""
+    rec = put(put(put(put(rand_bytes("%s/35/%d" % (tag, i), LIST_LEN), 0, u16(own)), 4, u16(count)), 6, u16(dbytes)),
+              10, u16(total))
+    for e, (p, k) in enumerate(entries):
+        off = ENTRY_START + ENTRY_WIDTH * e
+        if off + ENTRY_WIDTH <= LIST_LEN:
+            rec = put(rec, off, u16(p) + u16(k))
+    return rec
+
+
+def member_entries(members, copies=None):
+    """Member i (from 1) at entry 2i - 1, its copy at entry 2i. copies maps i to another pair."""
+    out = []
+    for i, m in enumerate(members, 1):
+        out += [m, (copies or {}).get(i, m)]
+    return out
+
+
+def decode_name(b):
+    units = [b[i] | (b[i + 1] << 8) for i in range(0, 32, 2)]
+    end = units.index(0) if 0 in units else None
+    use = units[:end] if end is not None else units
+    after = b[2 * (end + 1):] if end is not None else b""
+    marks, text, ok, j = [], "", True, 0
+    while j < len(use):
+        u = use[j]
+        if 0xD800 <= u < 0xDC00 and j + 1 < len(use) and 0xDC00 <= use[j + 1] < 0xE000:
+            c, j = 0x10000 + ((u - 0xD800) << 10) + (use[j + 1] - 0xDC00), j + 2
+        elif 0xD800 <= u < 0xE000:
+            marks.append("not_decoded")
+            ok = False
+            break
+        else:
+            c, j = u, j + 1
+        if c < 0x20 or c == 0x7F or 0x80 <= c <= 0x9F:
+            marks.append("control_character")
+            ok = False
+            break
+        text += chr(c)
+    f = {"value": text if ok else {"hex": b.hex()}}
+    if any(after):
+        f["after_terminator"] = after.hex()
+        marks.append("bytes_after_terminator")
+    if marks:
+        f["marks"] = marks
+    return f
+
+
+def field_doc(spec, rec, hidden, offset=None):
+    name, off, ty, status, values, closed = spec
+    off = off if offset is None else offset
+    width = 32 if ty == "name" else 2
+    f = {"name": name, "offset": off, "length": width, "status": status}
+    if off + width > len(rec):
+        f["absent"] = True
+        return f
+    b = rec[off:off + width]
+    if hidden:
+        f["value"] = REDACTED
+        return f
+    if ty == "name":
+        f.update(decode_name(b))
+    else:
+        n = b[0] | (b[1] << 8)
+        f["value"] = n
+        if values and n in values:
+            f["label"] = values[n]
+        elif closed:
+            f["marks"] = ["not_known"]
+    return f
+
+
+def find_node(lay, nid):
+    for m in lay["modules"]:
+        for nl in m["nodes"]:
+            if nl["nd"]["id"] == nid:
+                return nl
+    return None
+
+
+def expected_tables(lay, hidden_nodes=(), reveal=False):
+    def hid(nid):
+        return nid in hidden_nodes and not reveal
+
+    def node_info(nid):
+        nl = find_node(lay, nid)
+        return (nl["nd"]["live"] or [], nl["info"]["records"]) if nl else ([], [])
+
+    out = {}
+    for nid, (off, key) in SIMPLE.items():
+        live, recs = node_info(nid)
+        out[key] = [{"position": j, "index": p, "fields": [field_doc(("name", off, "name", "confirmed", None, False),
+                                                                      recs[p], hid(nid))]}
+                    for j, p in enumerate(live, 1) if p < len(recs)]
+    live36, recs36 = node_info(36)
+    live35, recs35 = node_info(35)
+    zones = []
+    for j, p in enumerate(live36, 1):
+        if p >= len(recs36):
+            continue
+        rec = recs36[p]
+        marks = []
+        z = {"position": j, "index": p, "fields": [field_doc(s, rec, hid(36)) for s in Z36]}
+        members = []
+        if p >= len(recs35):
+            marks.append("member_list_absent")
+            z["member_list"] = {"link": "unconfirmed", "absent": True}
+        else:
+            lr = recs35[p]
+            z["member_list"] = {"link": "unconfirmed", "index": p,
+                                "fields": [field_doc(s, lr, hid(35)) for s in Z35]}
+            count = rec[0x20] | (rec[0x21] << 8)
+            fit = (((len(lr) - ENTRY_START) // ENTRY_WIDTH) + 1) // 2
+            if count > fit:
+                marks.append("count_exceeds_record")
+            if (lr[4] | (lr[5] << 8)) != count:
+                marks.append("member_count_differs")
+            for i in range(1, min(count, fit) + 1):
+                off = ENTRY_START + ENTRY_WIDTH * (2 * i - 2)
+                copy = off + ENTRY_WIDTH
+                pos = field_doc(("position", off, "u16", "confirmed", None, False), lr, False)
+                kind = field_doc(("kind", off + 2, "u16", "confirmed", KINDS, True), lr, False)
+                pv, kv = pos["value"], kind["value"]
+                target = None
+                if kv in KINDS and pv >= 1:
+                    tnode, tkey = (38, "digital_channels") if kv == 0 else (39, "analog_channels")
+                    tlive, trecs = node_info(tnode)
+                    if pv <= len(tlive) and tlive[pv - 1] < len(trecs):
+                        phys = tlive[pv - 1]
+                        target = {"table": tkey, "position": pv, "index": phys,
+                                  "name": field_doc(("name", 0, "name", "confirmed", None, False), trecs[phys],
+                                                    hid(tnode))}
+                if target:
+                    pos["target"] = target
+                else:
+                    pos["not_resolved"] = True
+                mm = []
+                if lr[off:off + 4] != lr[copy:copy + 4]:
+                    mm.append("copy_differs")
+                members.append({"number": i, "entry_offset": off, "position": pos, "kind": kind, "marks": mm})
+        z["members"] = members
+        z["marks"] = marks
+        zones.append(z)
+    out["zones"] = zones
+    return out
+
+
+def tables_line(name, lay, hidden_nodes=(), reveal=False):
+    t = expected_tables(lay, hidden_nodes, reveal)
+    # the MANIFEST holds flat text values, so the compact JSON text (UTF-8) is written as hex
+    text = json.dumps(t, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+    return {"file": name, "type": "tables", "reveal": "1" if reveal else "0", "tables_hex": text.encode().hex()}
 
 
 def build():
@@ -669,6 +870,120 @@ def build():
     lines.extend(range_lines("dir_secret_planted.sample", expected_ranges("first_family", lay, len(img))))
     lines.append({"file": "dir_secret_planted.sample", "type": "planted", "pattern": PLANT.hex(),
                   "positions": ",".join(str(p) for p in places)})
+
+    # the tables of the first family: one image for each group of cases. The records are built from descriptions
+    # (names, counts, members) on top of SHA-256 filler bytes, so every byte is synthetic.
+    def table_nodes(tag, n38, n39, n704, n36, n35, hdr38=None):
+        return [node(38, len(n38["recs"]), 120, live=n38["live"], recs=n38["recs"], rnd=tag, hdr_id=hdr38),
+                node(39, len(n39["recs"]), 100, live=n39["live"], recs=n39["recs"], rnd=tag),
+                node(704, len(n704["recs"]), 160, live=n704["live"], recs=n704["recs"], rnd=tag),
+                node(36, len(n36["recs"]), 40, live=n36["live"], recs=n36["recs"], rnd=tag),
+                node(35, len(n35), 3598, sub=True, recs=dict(enumerate(n35)), rnd=tag)]
+
+    def table_image(name, desc, nodes, seed, hidden=(), reveal_too=False):
+        img, lay = layout_image(name, "first_family", desc, [dict(id=1, nodes=nodes)], seed=seed)
+        lines.append(tables_line(name, lay, hidden))
+        if reveal_too:
+            lines.append(tables_line(name, lay, hidden, reveal=True))
+
+    t = "t1"
+    table_image(
+        "dir_tables_basic.sample",
+        "every declared field at a distinct value; live records out of physical order; stale records with content",
+        table_nodes(
+            t,
+            dict(live=[2, 0, 3], recs={0: channel_rec(t, 38, 0, 120, "Simplex 1"),
+                                       1: channel_rec(t, 38, 1, 120, "Stale Digital"),
+                                       2: channel_rec(t, 38, 2, 120, "ABCDEFGHIJKLMNOP"),
+                                       3: channel_rec(t, 38, 3, 120, "Z\u00fcrich S\u00fcd")}),
+            dict(live=[1, 0], recs={0: channel_rec(t, 39, 0, 100, "Analog Calling"),
+                                    1: channel_rec(t, 39, 1, 100, "Weather"),
+                                    2: channel_rec(t, 39, 2, 100, "Stale Analog")}),
+            dict(live=[2, 0], recs={0: put(contact_rec(t, 0, "Contact One"), 4 + 24, b"\x41\x00"),
+                                    1: contact_rec(t, 1, "Stale Contact"),
+                                    2: contact_rec(t, 2, "\u00dcn\u00efcode Kontakt")}),
+            dict(live=[1, 0], recs={0: zone_rec(t, 0, "Zone East", 2, 11, 1, 12),
+                                    1: zone_rec(t, 1, "Zone West", 3, 21, 0, 0),
+                                    2: zone_rec(t, 2, "Stale Zone", 1, 31, 0, 0)}),
+            [list_rec(t, 0, 1, 2, 0x1234, 0x0A0B, member_entries([(1, 1), (1, 0)])),
+             list_rec(t, 1, 2, 3, 0x2345, 0x0B0C, member_entries([(2, 0), (1, 0), (3, 0)])),
+             list_rec(t, 2, 3, 1, 0x3456, 0x0C0D, member_entries([(1, 0)]))]),
+        seed=100)
+
+    t = "t2"
+    live_chan = dict(live=[0, 1], recs={0: channel_rec(t, 38, 0, 120, "Digital A"), 1: channel_rec(t, 38, 1, 120, "Digital B")})
+    zones = [
+        ("No Members", 0, 0, member_entries([]), None),
+        ("Full Zone", 448, 448, member_entries([(1, i % 2) for i in range(448)]), None),
+        ("Too Many", 1000, 1000, member_entries([(1, i % 2) for i in range(448)]), None),
+        ("Counts Differ", 2, 3, member_entries([(1, 0), (1, 1), (1, 0)]), None),
+        ("Copy Differs", 2, 2, member_entries([(1, 0), (1, 1)]), {2: (2, 1)}),
+    ]
+    n36 = dict(live=list(range(5)), recs={i: zone_rec(t, i, z[0], z[1], 40 + i, i % 2, 50 + i)
+                                          for i, z in enumerate(zones)})
+    n35 = []
+    for i, (zname, zc, lc, ents, cop) in enumerate(zones):
+        if cop:
+            ents = member_entries([(1, 0), (1, 1)], copies=cop)
+        n35.append(list_rec(t, i, i + 1, lc, 100 + i, 200 + i, ents))
+    table_image(
+        "dir_tables_edges.sample",
+        "zones with no member, with 448 members, with a count larger than the record, with differing counts and "
+        "with a differing copy; contacts with k = 0",
+        table_nodes(t, live_chan,
+                    dict(live=[0], recs={0: channel_rec(t, 39, 0, 100, "Analog A"), 1: channel_rec(t, 39, 1, 100, "Analog B")}),
+                    dict(live=None, recs={0: contact_rec(t, 0, "Unlisted One"), 1: contact_rec(t, 1, "Unlisted Two")}),
+                    n36, n35),
+        seed=101)
+
+    t = "t3"
+    table_image(
+        "dir_tables_gap.sample",
+        "a zone whose physical index has no record in the member lists",
+        table_nodes(t, dict(live=[0], recs={0: channel_rec(t, 38, 0, 120, "Digital A"), 1: channel_rec(t, 38, 1, 120, "Digital B")}),
+                    dict(live=[0], recs={0: channel_rec(t, 39, 0, 100, "Analog A")}),
+                    dict(live=[0], recs={0: contact_rec(t, 0, "Contact A")}),
+                    dict(live=[2, 0], recs={0: zone_rec(t, 0, "Has List", 1, 1, 0, 0),
+                                            1: zone_rec(t, 1, "Other", 1, 1, 0, 0),
+                                            2: zone_rec(t, 2, "Lost List", 1, 1, 0, 0)}),
+                    [list_rec(t, 0, 1, 1, 10, 20, member_entries([(1, 0)])),
+                     list_rec(t, 1, 2, 1, 11, 21, member_entries([(1, 0)]))]),
+        seed=102)
+
+    t = "t4"
+    table_image(
+        "dir_tables_values.sample",
+        "names that do not decode, a control character, values outside their lists and references that do not resolve",
+        table_nodes(
+            t,
+            dict(live=[0, 1], recs={0: put(channel_rec(t, 38, 0, 120, "Bad"), 6, b"\x00\xd8"),
+                                    1: put(channel_rec(t, 38, 1, 120, "Tab"), 6, b"\x07\x00"),
+                                    2: channel_rec(t, 38, 2, 120, "Stale Slot")}),
+            dict(live=[0, 1], recs={0: channel_rec(t, 39, 0, 100, "Analog A"),
+                                    1: put(channel_rec(t, 39, 1, 100, "Next"), 8, b"\x85\x00")}),
+            dict(live=[0, 1], recs={0: contact_rec(t, 0, "Contact A"), 1: contact_rec(t, 1, "Contact B")}),
+            dict(live=[0, 1, 2, 3], recs={0: zone_rec(t, 0, "Odd Values", 4, 7, 2, 7),
+                                          1: zone_rec(t, 1, "Kind FFFF", 1, 0, 0xFFFF, 0),
+                                          2: put(zone_rec(t, 2, "Zone", 1, 1, 0, 0), 8, b"\x1f\x00"),
+                                          3: put(zone_rec(t, 3, "Low", 0, 1, 0, 0), 4, b"\x00\xdc")}),
+            [list_rec(t, 0, 1, 4, 1, 2, member_entries([(0, 0), (3, 0), (1, 2), (1, 1)])),
+             list_rec(t, 1, 2, 1, 3, 4, member_entries([(2, 1)])),
+             list_rec(t, 2, 3, 1, 5, 6, member_entries([(1, 0)])),
+             list_rec(t, 3, 4, 0, 7, 8, member_entries([]))]),
+        seed=103)
+
+    t = "t5"
+    table_image(
+        "dir_tables_hidden.sample",
+        "node 38 is hidden as a whole: its node header id is a listed id",
+        table_nodes(
+            t,
+            dict(live=[1, 0], recs={0: channel_rec(t, 38, 0, 120, "Alpha Hidden Net"), 1: channel_rec(t, 38, 1, 120, "Bravo Quiet Link")}),
+            dict(live=[0], recs={0: channel_rec(t, 39, 0, 100, "Open Analog")}),
+            dict(live=[0], recs={0: contact_rec(t, 0, "Open Contact")}),
+            dict(live=[0], recs={0: zone_rec(t, 0, "Mixed Zone", 3, 1, 0, 0)}),
+            [list_rec(t, 0, 1, 3, 1, 2, member_entries([(1, 0), (2, 0), (1, 1)]))], hdr38=115),
+        seed=104, hidden=(38,), reveal_too=True)
 
     return files, lines
 

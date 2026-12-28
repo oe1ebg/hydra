@@ -135,6 +135,9 @@ fn buffer_pieces(v: &serde_json::Value, base: u64, out: &mut Vec<Piece>) {
         }
         if rigpack_codec::secrets::is_marker(&f["hex"]) {
             out.push((offset, len, Shown::Marker));
+        } else if f.get("hex").is_none() {
+            // a declared field of a record in shared output: its place and length only
+            out.push((offset, len, Shown::PlaceOnly));
         } else {
             let h = f["hex"].as_str().unwrap();
             let b = (0..h.len() / 2)
