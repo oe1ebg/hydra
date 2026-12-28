@@ -14,7 +14,9 @@ use rigpack_codec::secrets::is_marker;
 use serde_json::{json, Map, Value};
 
 use hydra_pack::file::{parse, FileError, HeaderValue, VendorFile};
-use hydra_pack::secret::render::{render, Audience, Options};
+use hydra_pack::layout::LayoutId;
+use hydra_pack::secret::render::{header_text, render, Audience, Options};
+use hydra_pack::tables::has_tables;
 
 /// The largest file that `show` reads: 64 MiB.
 pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -78,47 +80,107 @@ fn refusal_of_file(e: &FileError) -> Refusal {
     }
 }
 
-/// Read a regular file of at most [`MAX_FILE_BYTES`], with a read-only open. The type is checked before the open, so
-/// a named pipe is never opened. No more than the limit plus one byte is read.
-pub fn read_file(path: &Path) -> Result<Vec<u8>, Refusal> {
-    let not_read = Refusal {
+/// The flag of an open that does not wait for a writer (`O_NONBLOCK`), for the Unix targets where the product
+/// declares its value. None elsewhere: there the check before the open and the check of the opened file stay.
+#[cfg(unix)]
+const fn no_wait_flag() -> Option<i32> {
+    if cfg!(any(target_os = "linux", target_os = "android")) {
+        if cfg!(any(
+            target_arch = "mips",
+            target_arch = "mips64",
+            target_arch = "sparc",
+            target_arch = "sparc64"
+        )) {
+            None
+        } else {
+            Some(0o4000)
+        }
+    } else if cfg!(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
+    )) {
+        Some(0x4)
+    } else {
+        None
+    }
+}
+
+fn refusal_not_read() -> Refusal {
+    Refusal {
         code: CODE_NOT_READ,
         message: "the file cannot be read",
-    };
-    let not_regular = Refusal {
+    }
+}
+
+fn refusal_not_regular() -> Refusal {
+    Refusal {
         code: CODE_NOT_REGULAR,
         message: "the path is not a regular file",
-    };
-    let too_large = Refusal {
+    }
+}
+
+fn refusal_too_large() -> Refusal {
+    Refusal {
         code: CODE_TOO_LARGE,
         message: "the file is larger than 64 MiB",
-    };
-    let meta = std::fs::metadata(path).map_err(|_| not_read.clone())?;
+    }
+}
+
+/// Open the path read-only, with an open that does not wait where the target declares the flag, and check the type and
+/// the size of what was opened. A pipe that took the place of the file gives `not_a_regular_file` and never blocks.
+pub fn open_regular(path: &Path) -> Result<std::fs::File, Refusal> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    if let Some(flag) = no_wait_flag() {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(flag);
+    }
+    let file = options.open(path).map_err(|_| refusal_not_read())?;
+    // the path can change between the check and the open: look at what was opened
+    match file.metadata() {
+        Ok(m) if m.is_file() => {
+            if m.len() > MAX_FILE_BYTES {
+                Err(refusal_too_large())
+            } else {
+                Ok(file)
+            }
+        }
+        Ok(_) => Err(refusal_not_regular()),
+        Err(_) => Err(refusal_not_read()),
+    }
+}
+
+/// Read a regular file of at most [`MAX_FILE_BYTES`], with a read-only open. The type is checked before the open, so
+/// a device or a pipe that is in place is never opened; the open does not wait, and the opened file is checked again.
+/// No more than the limit plus one byte is read.
+pub fn read_file(path: &Path) -> Result<Vec<u8>, Refusal> {
+    let meta = std::fs::metadata(path).map_err(|_| refusal_not_read())?;
     if !meta.is_file() {
-        return Err(not_regular);
+        return Err(refusal_not_regular());
     }
     if meta.len() > MAX_FILE_BYTES {
-        return Err(too_large);
+        return Err(refusal_too_large());
     }
-    let file = std::fs::File::open(path).map_err(|_| not_read.clone())?;
-    // the path can change between the two checks: look at what was opened
-    match file.metadata() {
-        Ok(m) if m.is_file() => {}
-        Ok(_) => return Err(not_regular),
-        Err(_) => return Err(not_read),
-    }
+    let file = open_regular(path)?;
     let mut bytes = Vec::new();
     file.take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| not_read)?;
+        .map_err(|_| refusal_not_read())?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(too_large);
+        return Err(refusal_too_large());
     }
     Ok(bytes)
 }
 
+/// A header value: its text up to the first zero byte, the count of the bytes after that zero byte, never those bytes.
 fn header_value(v: &HeaderValue) -> Value {
-    json!({"text": v.text, "status": "unconfirmed"})
+    let (text, rest) = header_text(&v.raw);
+    json!({"text": text, "rest_length": rest, "status": "unconfirmed"})
 }
 
 /// The facts of the file: the kind, the sizes, the container version, the findings, the lengths of the opaque bytes
@@ -302,7 +364,8 @@ fn nodes_text(out: &mut String, modules: &Value) {
 
 fn model_line(label: &str, v: &Value) -> String {
     let text = inline("text", v.get("text").unwrap_or(&Value::Null), 0).unwrap_or_default();
-    format!("{label}: {text} (unconfirmed)")
+    let rest = v.get("rest_length").and_then(Value::as_u64).unwrap_or(0);
+    format!("{label}: {text} (unconfirmed, {rest} bytes after the first zero byte)")
 }
 
 /// The text of the file facts and the document. It is built from the two values only.
@@ -379,10 +442,14 @@ pub fn text_of(facts: &Value, doc: &Value) -> String {
         put(
             &mut body,
             0,
-            if shared {
-                "tables: left out of shared output"
-            } else {
-                "tables: none (the layout has no tables)"
+            match map
+                .get("layout")
+                .and_then(Value::as_str)
+                .and_then(LayoutId::from_name)
+            {
+                None => "tables: none (the layout is not known)",
+                Some(l) if has_tables(l) && shared => "tables: left out of shared output",
+                Some(_) => "tables: none (the layout has no tables)",
             },
         );
     }
@@ -396,7 +463,7 @@ pub fn text_of(facts: &Value, doc: &Value) -> String {
 
 /// The one line on stderr of a local run.
 pub const LOCAL_NOTICE: &str =
-    "note: this output holds names and contacts; use --shared for output for another person";
+    "note: this output is private: it holds names and contacts; --shared makes output for another person";
 
 fn fail(call: &mut Call, path: &Path, r: &Refusal) -> u8 {
     if call.json {
@@ -408,8 +475,8 @@ fn fail(call: &mut Call, path: &Path, r: &Refusal) -> u8 {
     } else {
         let _ = writeln!(
             call.err,
-            "error: {}: {} ({})",
-            path.display(),
+            "error: {:?}: {} ({})",
+            path.to_string_lossy(),
             r.message,
             r.code
         );

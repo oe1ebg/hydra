@@ -87,7 +87,7 @@ Tests: `the_help_lists_show_and_the_command_takes_one_file_and_the_flag_shared`,
 - **THEN** the exit code is 2 and nothing is written to stdout
 
 ### Requirement: H13.8 File checks
-`show` SHALL open only a regular file, or a symbolic link to one, of at most 64 MiB (unconfirmed limit). It SHALL check the file type before it opens the file, SHALL read no more than the limit plus one byte, and SHALL let the content decide the kind, not the file name. It SHALL NOT panic on a damaged file.
+`show` SHALL open only a regular file, or a symbolic link to one, of at most 64 MiB (unconfirmed limit). It SHALL check the file type before the open, open it read-only with a flag that does not wait, and check the opened file again. It SHALL read at most the limit plus one byte, let the content decide the kind, and SHALL NOT panic on a damaged file.
 
 Tests: `only_a_regular_file_is_opened_and_the_content_decides_the_kind`
 
@@ -96,6 +96,14 @@ Tests: `only_a_regular_file_is_opened_and_the_content_decides_the_kind`
 - **THEN** the run is refused with exit code 1, and the pipe case returns without blocking
 
 Tests of this scenario: `a_symbolic_link_works_and_a_named_pipe_is_refused_without_blocking`
+
+#### Scenario: Pipe in place of the file
+- **WHEN** a named pipe takes the place of the file between the check and the open, and the open step runs on it with no writer
+- **THEN** it returns `not_a_regular_file` and does not block
+- **AND** the open does not wait on the Unix targets where the product declares the flag value (Linux, Android, macOS, iOS and the BSDs); on other targets the two checks stay and the open can wait
+- **AND** no dependency is added for the flag
+
+Tests of this scenario: `the_open_step_refuses_a_pipe_without_waiting_for_a_writer`, `the_product_adds_no_dependency_for_the_open`
 
 #### Scenario: Too large
 - **WHEN** the file has 64 MiB plus one byte
@@ -121,7 +129,7 @@ Tests: `the_product_holds_no_node_number_offset_or_range_list`
 Tests of this scenario: `a_bare_image_and_both_containers_give_the_same_codeplug`, `the_json_has_the_two_members_and_the_codeplug_is_the_render_document`
 
 ### Requirement: H13.10 File facts
-Both output forms SHALL show the file facts: the kind, the file size, the image size, the container version, the names of the findings of H7.7, and the model code, model string and firmware version of H7.9, each marked unconfirmed. The container sections and the extra bytes SHALL show their length only. The display name SHALL NOT be shown.
+Both output forms SHALL show the file facts: the kind, the sizes, the container version, the findings of H7.7, and the model code, model string and firmware version of H7.9, each marked unconfirmed. Each of these three SHALL show its text only up to the first zero byte, and the bytes after it by count only. The sections and the extra bytes SHALL show their length only. The display name SHALL NOT be shown.
 
 Tests: `the_file_facts_are_in_both_forms_and_show_no_display_name_or_opaque_bytes`
 
@@ -130,6 +138,13 @@ Tests: `the_file_facts_are_in_both_forms_and_show_no_display_name_or_opaque_byte
 - **THEN** no pattern shows in stdout or stderr in any encoding, and the text shows the same facts as the JSON member file
 
 Tests of this scenario: `the_container_sections_and_the_extra_bytes_show_their_length_only`
+
+#### Scenario: Bytes after a header text
+- **WHEN** a header value has text, zero bytes and more bytes after them
+- **THEN** only the text before the first zero byte shows, in text and JSON, for both audiences, and the JSON value has exactly the members `text`, `rest_length` and `status`
+- **AND** when that text is not ASCII, or the image is too short for the value, the text is none and no byte of the value shows; the file module of the pack (H7.9) does not change
+
+Tests of this scenario: `a_header_text_shows_up_to_the_first_zero_byte_and_the_rest_by_count_only`
 
 ### Requirement: H13.11 Audience
 The default audience of `show` SHALL be local. The flag `--shared` SHALL select the shared audience, and the text SHALL then state that names, numbers and contacts are left out. The rules of H11.5 SHALL also apply to the text and the file facts.
@@ -150,7 +165,7 @@ Tests: `a_hidden_range_and_unknown_bytes_never_show_content_in_any_form`, `a_usa
 - **THEN** they show in no output, as text, hex or base64, in text and JSON, with and without `--shared`, and an option such as `--reveal` gives exit code 2
 
 ### Requirement: H13.13 Text
-The text SHALL show the file facts, the layout, the findings, each table with the position and the decoded fields of its entries, and one line for each node with its record count, data length and number of unknown and hidden bytes. Marks, unresolved references and the status unconfirmed SHALL be visible. The text SHALL print no hex run: a hex value shows its mark and length.
+The text SHALL show the file facts, the layout, the findings, each table with the position and the decoded fields of its entries, and one line for each node with its counts. Marks, unresolved references and the status unconfirmed SHALL be visible, also in the table fields. The text SHALL print no hex run. When the document has no tables, the text SHALL give one line with the reason.
 
 Tests: `every_table_field_mark_and_reference_of_the_table_images_is_in_the_text`
 
@@ -161,10 +176,23 @@ Tests: `every_table_field_mark_and_reference_of_the_table_images_is_in_the_text`
 Tests of this scenario: `the_formatter_shows_a_table_and_a_field_that_it_does_not_know`
 
 #### Scenario: No tables
-- **WHEN** an older-family image or an image with an unknown layout is shown
-- **THEN** the text has the line that there are no tables, and the exit code is 0
+- **WHEN** an older-family image, an image with an unknown layout, or a first-family image with `--shared` is shown
+- **THEN** the text has the line `tables: none (the layout has no tables)`, `tables: none (the layout is not known)` or `tables: left out of shared output`, and the exit code is 0
+- **AND** the line "left out of shared output" appears only for a layout that has tables and only in shared output; the product gets the answer whether a layout has tables from the pack and holds no list of layouts
 
 Tests of this scenario: `a_layout_without_tables_gives_a_line_that_says_so_and_exit_0`
+
+#### Scenario: Hex
+- **WHEN** a name has bytes after its end
+- **THEN** the text holds the mark `bytes_after_terminator` and a form such as `[hex, 8 bytes]`, and the bytes show in no form; the JSON keeps them as the pack gives them
+
+Tests of this scenario: `the_bytes_after_the_end_of_a_name_show_as_a_mark_and_a_length_in_the_text_and_never_as_hex`
+
+#### Scenario: Findings and status
+- **WHEN** an image with a finding, and an image with unconfirmed table fields, are shown
+- **THEN** the text holds the line `findings:` with the kind of each finding of the codeplug, and the word unconfirmed for each table field with that status
+
+Tests of this scenario: `the_findings_of_the_codeplug_are_in_the_text`, `the_status_unconfirmed_is_in_the_table_fields_of_the_text`
 
 #### Scenario: Node lines
 - **WHEN** an image is shown
@@ -191,16 +219,16 @@ Tests: `the_json_has_the_two_members_and_the_codeplug_is_the_render_document`
 - **THEN** stdout parses as one object with exactly the members file and codeplug
 
 ### Requirement: H13.16 Streams and errors
-The result of `show` SHALL go to stdout and an error to stderr. In local output, one line on stderr SHALL say that the result holds names and contacts and that `--shared` makes output for another person. No error SHALL hold content of the file.
+The result of `show` SHALL go to stdout and an error to stderr. A local run SHALL write one line on stderr that says the output is private, holds names and contacts, and that `--shared` makes output for another person; a shared run writes none. No error SHALL hold content of the file. In text mode, the path in the error line SHALL be escaped by the rule of H13.14.
 
 Tests: `the_notice_is_one_line_on_stderr_for_a_local_run_and_none_for_shared`
 
 #### Scenario: Refusal
 - **WHEN** a damaged file is shown with `--json`
 - **THEN** stdout holds one object with exactly `code` and `message`, and neither member holds the path or file bytes
-- **AND** the code is the pack's stable reason, or one of `file_not_read`, `not_a_regular_file` and `file_too_large`, and in text mode the path is in the stderr line only
+- **AND** the code is the pack's stable reason, or one of `file_not_read`, `not_a_regular_file` and `file_too_large`, and in text mode the path is in the stderr line only, quoted, with each character that does not print escaped (a path that is not valid UTF-8 is converted with replacement characters first)
 
-Tests of this scenario: `a_refusal_gives_the_packs_reason_or_a_code_of_the_product_and_no_content`
+Tests of this scenario: `a_refusal_gives_the_packs_reason_or_a_code_of_the_product_and_no_content`, `the_error_line_escapes_the_path_and_the_json_leaves_it_out`
 
 ### Requirement: H13.17 Exit codes of show
 `show` SHALL exit with 0 for a result, also with findings, an unknown layout or no table. It SHALL exit with 1 for a file that is not read or is refused, with no partial result, and with 2 for a usage error. A failed write to stdout SHALL give 1. A closed pipe on stdout SHALL end the command quietly with 0.

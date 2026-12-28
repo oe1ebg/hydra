@@ -34,10 +34,15 @@ makes output for another person, with no names, numbers or contacts. Hidden valu
 their place and length only. There is no option that shows them.
 
 ```sh
-cargo run -p hydra -- show codeplug.rdt            # text: the facts of the file, the layout, the tables, the nodes
-cargo run -p hydra -- --json show codeplug.rdt     # one JSON object with the members file and codeplug
-cargo run -p hydra -- show --shared codeplug.rdt   # text for another person
+cargo run -p hydra -- show codeplug.rcdb            # text: the facts of the file, the layout, the tables, the nodes
+cargo run -p hydra -- --json show codeplug.rcdb     # one JSON object with the members file and codeplug
+cargo run -p hydra -- show --shared codeplug.rcdb   # text for another person
 ```
+
+So far the decoded tables hold names, zones and zone members.
+The text marks a hidden value with `[hidden]` and a fact that no real radio has confirmed with the word `unconfirmed`.
+The local JSON also holds the names of deleted entries and the bytes after the end of a name. Local output is private:
+share only the output of `--shared`.
 
 A file over 64 MiB, a folder and a named pipe are refused with exit code 1.
 

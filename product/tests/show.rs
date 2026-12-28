@@ -245,7 +245,7 @@ fn only_a_regular_file_is_opened_and_the_content_decides_the_kind() {
     let (plain, protected) = containers(&img);
     let bare_named_container = s.file("x.rcdb", &img);
     let container_without_extension = s.file("noext", &plain);
-    let protected_file = s.file("p.bin", &protected);
+    let protected_file = s.file("p.rcdb", &protected);
     let kinds = |p: &str| {
         json_of(p, false)["file"]["kind"]
             .as_str()
@@ -341,9 +341,12 @@ fn the_input_and_its_folder_do_not_change() {
     assert_eq!(names(&s.0), before);
     let source =
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/show.rs")).unwrap();
-    assert!(source.contains("File::open("));
+    // the one open is read-only
+    assert!(source.contains("OpenOptions::new()") && source.contains(".read(true)"));
     for word in [
-        "OpenOptions",
+        ".append(",
+        ".create(",
+        ".truncate(",
         "File::create",
         "write(true)",
         "fs::write",
@@ -440,8 +443,8 @@ fn the_file_facts_are_in_both_forms_and_show_no_display_name_or_opaque_bytes() {
     let t = text_run(&f, false);
     for line in [
         "kind: \"bare\"",
-        "model code: \"SYN-DIR-A1\" (unconfirmed)",
-        "model string: \"Synthetic Directory Radio\" (unconfirmed)",
+        "model code: \"SYN-DIR-A1\" (unconfirmed, ",
+        "model string: \"Synthetic Directory Radio\" (unconfirmed, ",
         "extra bytes: 0 bytes",
     ] {
         assert!(t.out.contains(line), "{line}\n{}", t.out);
@@ -748,17 +751,36 @@ fn the_formatter_shows_a_table_and_a_field_that_it_does_not_know() {
 #[test]
 fn a_layout_without_tables_gives_a_line_that_says_so_and_exit_0() {
     let s = Scratch::new("notables");
-    for name in ["show_older.sample", "show_unknown.sample"] {
+    for (name, line, other) in [
+        (
+            "show_older.sample",
+            "tables: none (the layout has no tables)",
+            "not known",
+        ),
+        (
+            "show_unknown.sample",
+            "tables: none (the layout is not known)",
+            "has no tables",
+        ),
+    ] {
         let f = s.file("a", &image(name));
-        let r = text_run(&f, false);
-        assert_eq!(r.code, 0, "{name}");
-        assert!(
-            r.out.contains("tables: none (the layout has no tables)"),
-            "{name}\n{}",
-            r.out
-        );
+        for shared in [false, true] {
+            let r = text_run(&f, shared);
+            assert_eq!(r.code, 0, "{name}");
+            assert!(r.out.contains(line), "{name}\n{}", r.out);
+            assert!(!r.out.contains(other) && !r.out.contains("left out of shared"));
+        }
         assert_eq!(json_of(&f, false)["codeplug"].get("tables"), None);
     }
+    // a layout that has tables, in shared output: the tables are left out
+    let f = s.file("b", &image("show_tables_basic.sample"));
+    let r = text_run(&f, true);
+    assert_eq!(r.code, 0);
+    assert!(
+        r.out.contains("tables: left out of shared output") && !r.out.contains("has no tables"),
+        "{}",
+        r.out
+    );
 }
 
 #[test]
@@ -876,7 +898,11 @@ fn the_notice_is_one_line_on_stderr_for_a_local_run_and_none_for_shared() {
         };
         let local = mk(false);
         assert_eq!(local.err.lines().count(), 1, "{}", local.err);
-        assert!(local.err.contains("--shared") && local.err.contains("names"));
+        assert!(
+            local.err.contains("--shared")
+                && local.err.contains("names")
+                && local.err.contains("private")
+        );
         assert!(mk(true).err.is_empty());
     }
 }
@@ -1059,4 +1085,249 @@ fn cut_files_and_files_with_a_flipped_byte_give_a_result_or_a_refusal_and_never_
     // the planted pattern of the unknown bytes is in the image
     assert!(planted.windows(16).any(|w| w == PLANT_BYTES));
     assert_eq!(unhex(PLANT), PLANT_BYTES);
+}
+
+// ---- the repair -------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_error_line_escapes_the_path_and_the_json_leaves_it_out() {
+    let s = Scratch::new("escpath");
+    // a name with a line break, an escape character and a direction mark: no file of it exists
+    let path = format!("{}/a\nb\u{1b}c\u{200f}d", s.0.display());
+    let t = go(&["show", &path]);
+    assert_eq!((t.code, t.out.as_str()), (1, ""));
+    assert_eq!(t.err.lines().count(), 1, "{:?}", t.err);
+    for c in ['\u{1b}', '\u{200f}'] {
+        assert!(!t.err.contains(c), "raw {c:?}");
+    }
+    assert_eq!(t.err.matches('\n').count(), 1, "only the end of the line");
+    for part in ["\\n", "\\u{1b}", "\\u{200f}", "file_not_read"] {
+        assert!(t.err.contains(part), "{part}: {}", t.err);
+    }
+    let j = go(&["show", &path, "--json"]);
+    assert_eq!(j.code, 1);
+    let v: Value = serde_json::from_str(&j.out).unwrap();
+    let keys: BTreeSet<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, BTreeSet::from(["code", "message"]));
+    assert!(!j.out.contains("a\\nb") && !j.out.contains(&s.0.display().to_string()));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_open_step_refuses_a_pipe_without_waiting_for_a_writer() {
+    let s = Scratch::new("openpipe");
+    let fifo = s.path("pipe");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let p = fifo.clone();
+    std::thread::spawn(move || {
+        let r = hydra_cli::show::open_regular(Path::new(&p));
+        let _ = tx.send(r.err().map(|e| e.code));
+    });
+    let code = rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the open step blocked on a named pipe");
+    assert_eq!(code, Some("not_a_regular_file"));
+    // a regular file passes
+    let f = s.file("a.rcdb", b"x");
+    assert!(hydra_cli::show::open_regular(Path::new(&f)).is_ok());
+}
+
+#[test]
+fn the_product_adds_no_dependency_for_the_open() {
+    let manifest =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")).unwrap();
+    assert!(
+        !manifest.contains("libc") && !manifest.contains("nix") && !manifest.contains("rustix")
+    );
+}
+
+/// An image of the first family with text, zero bytes and planted bytes in the header values.
+fn header_planted() -> Vec<u8> {
+    let mut img = image("show_tables_basic.sample");
+    let mut put = |at: usize, len: usize, v: &[u8]| {
+        let mut b = v.to_vec();
+        b.resize(len, 0);
+        img[at..at + len].copy_from_slice(&b);
+    };
+    put(0x0B, 16, b"MC-1\0\0TAILONE!!");
+    put(0x3C, 28, b"Model String\0\0tail-two-text");
+    put(0x6C, 12, b"v\xc3\xa4\0\xaa\xbb\xcc");
+    img
+}
+
+#[test]
+fn a_header_text_shows_up_to_the_first_zero_byte_and_the_rest_by_count_only() {
+    let s = Scratch::new("headers");
+    let f = s.file("a.rcdb", &header_planted());
+    let tails: [&[u8]; 3] = [b"TAILONE!!", b"tail-two-text", &[0xaa, 0xbb, 0xcc]];
+    for shared in [false, true] {
+        let v = json_of(&f, shared);
+        let file = &v["file"];
+        for (key, text, rest) in [
+            ("model_code", Value::from("MC-1"), 11),
+            ("model_string", Value::from("Model String"), 15),
+            ("firmware_version", Value::Null, 8),
+        ] {
+            let keys: BTreeSet<&str> = file[key]
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            assert_eq!(
+                keys,
+                BTreeSet::from(["text", "rest_length", "status"]),
+                "{key}"
+            );
+            assert_eq!(file[key]["text"], text, "{key}");
+            assert_eq!(file[key]["rest_length"], rest, "{key}");
+            assert_eq!(file[key]["status"], "unconfirmed");
+        }
+        let t = text_run(&f, shared);
+        for line in [
+            "model code: \"MC-1\" (unconfirmed, 11 bytes after the first zero byte)",
+            "model string: \"Model String\" (unconfirmed, 15 bytes after the first zero byte)",
+            "firmware version: none (unconfirmed, 8 bytes after the first zero byte)",
+        ] {
+            assert!(t.out.contains(line), "{line}\n{}", t.out);
+        }
+        let json = go(&[
+            "show",
+            &f,
+            "--json",
+            if shared { "--shared" } else { "--json" },
+        ]);
+        for output in [t.out.clone() + &t.err, json.out + &json.err] {
+            for tail in tails {
+                assert_absent(&output, tail, "header rest");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_codeplug_member_equals_the_render_document_with_the_option_on_for_the_same_audience() {
+    let s = Scratch::new("render");
+    let img = header_planted();
+    let f = s.file("a.rcdb", &img);
+    for (shared, audience) in [(false, Audience::Local), (true, Audience::Shared)] {
+        assert_eq!(
+            json_of(&f, shared)["codeplug"],
+            render(&img, audience, &OPTIONS).unwrap()
+        );
+    }
+}
+
+/// The first name of the contacts table of the image has bytes after its end: a known pattern replaces them.
+fn after_terminator_image() -> Vec<u8> {
+    let mut img = image("show_tables_basic.sample");
+    let mut name = utf16("Contact One");
+    name.extend([0, 0]);
+    let at = img
+        .windows(name.len())
+        .position(|w| w == name.as_slice())
+        .unwrap()
+        + name.len();
+    img[at..at + 8].copy_from_slice(&[0xc1, 0x5a, 0x7e, 0x90, 0xb3, 0xd2, 0xf4, 0xa6]);
+    img
+}
+
+#[test]
+fn the_bytes_after_the_end_of_a_name_show_as_a_mark_and_a_length_in_the_text_and_never_as_hex() {
+    let s = Scratch::new("after");
+    let f = s.file("a.rcdb", &after_terminator_image());
+    let pattern = [0xc1u8, 0x5a, 0x7e, 0x90, 0xb3, 0xd2, 0xf4, 0xa6];
+    let v = json_of(&f, false);
+    // the JSON keeps the bytes as the pack gives them
+    assert!(v["codeplug"]["tables"]["contacts"]
+        .to_string()
+        .contains("c15a7e90b3d2f4a6"));
+    let t = text_run(&f, false);
+    assert_eq!(t.code, 0);
+    assert!(
+        t.out.contains("bytes_after_terminator") && t.out.contains("[hex, 8 bytes]"),
+        "{}",
+        t.out
+    );
+    assert_absent(&t.out, &pattern, "bytes after the end of a name");
+}
+
+#[test]
+fn the_findings_of_the_codeplug_are_in_the_text() {
+    let s = Scratch::new("findings");
+    let f = s.file("a.rcdb", &image("dir_fault_show_finding.sample"));
+    let v = json_of(&f, false);
+    let kinds: Vec<String> = v["codeplug"]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["kind"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(!kinds.is_empty());
+    let text = text_run(&f, false).out;
+    let part = text.split("codeplug:\n").nth(1).unwrap();
+    let line = part
+        .lines()
+        .find(|l| l.trim_start().starts_with("findings:"))
+        .expect("no findings line in the codeplug part");
+    for k in kinds {
+        assert!(line.contains(&k), "{k}: {line}");
+    }
+}
+
+#[test]
+fn the_status_unconfirmed_is_in_the_table_fields_of_the_text() {
+    let s = Scratch::new("status");
+    let f = s.file("a.rcdb", &image("show_tables_basic.sample"));
+    let v = json_of(&f, false);
+    let mut count = 0;
+    fn walk(v: &Value, count: &mut usize) {
+        match v {
+            Value::Object(m) => {
+                if m.get("status").and_then(Value::as_str) == Some("unconfirmed") {
+                    *count += 1;
+                }
+                m.values().for_each(|x| walk(x, count));
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, count)),
+            _ => {}
+        }
+    }
+    walk(&v["codeplug"]["tables"], &mut count);
+    assert!(count > 0);
+    let text = text_run(&f, false).out;
+    let part = text.split("tables:").nth(1).unwrap();
+    assert!(part.matches("unconfirmed").count() >= count, "{part}");
+}
+
+#[test]
+fn the_readme_and_the_tests_use_one_extension_for_vendor_files() {
+    let readme =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../README.md"))
+            .unwrap();
+    for word in [
+        "names, zones and zone members",
+        "[hidden]",
+        "unconfirmed",
+        "deleted entries",
+        "private",
+    ] {
+        assert!(readme.contains(word), "{word}");
+    }
+    assert!(readme.contains("show codeplug.rcdb") && !readme.contains("codeplug.rdt"));
+    let source =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/show.rs"))
+            .unwrap();
+    // every file name given to the scratch folder has the extension rcdb or none
+    for part in source.split("s.file(\"").skip(1) {
+        let name = part.split('"').next().unwrap();
+        if let Some((_, ext)) = name.rsplit_once('.') {
+            assert_eq!(ext, "rcdb", "{name}");
+        }
+    }
 }

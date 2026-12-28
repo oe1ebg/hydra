@@ -53,6 +53,18 @@ impl LayoutId {
         }
     }
 
+    /// The layout of a name in `spec/fields.json`, or none.
+    pub fn from_name(name: &str) -> Option<LayoutId> {
+        [
+            LayoutId::FirstFamily,
+            LayoutId::OlderFamily,
+            LayoutId::OlderVariantA,
+            LayoutId::OlderVariantB,
+        ]
+        .into_iter()
+        .find(|l| l.name() == name)
+    }
+
     /// The family of the layout.
     pub fn family(self) -> &'static str {
         match self {

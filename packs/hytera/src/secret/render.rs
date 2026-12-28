@@ -76,6 +76,25 @@ const HEADER_FIELDS: &[FieldDecl] = &[
     },
 ];
 
+/// The header fields whose bytes are text: with `hide_unknown_content` on they show their text up to the first zero
+/// byte and the count of the bytes after it, never the bytes.
+const HEADER_TEXT_FIELDS: &[&str] = &["model_code", "model_string", "firmware_version"];
+
+/// The text of a header value up to its first zero byte, and the count of the bytes after that zero byte. The text is
+/// none when that part is not ASCII. A value with no zero byte has no rest.
+pub fn header_text(raw: &[u8]) -> (Option<String>, usize) {
+    let end = raw.iter().position(|b| *b == 0).unwrap_or(raw.len());
+    let text = raw[..end]
+        .is_ascii()
+        .then(|| String::from_utf8_lossy(&raw[..end]).into_owned());
+    let rest = if end < raw.len() {
+        raw.len() - end - 1
+    } else {
+        0
+    };
+    (text, rest)
+}
+
 /// A zero run of at least this length is a zero piece of the unknown bytes.
 const MIN_ZERO: usize = 8;
 
@@ -157,6 +176,16 @@ impl Cx {
                 let start = base.saturating_add(f.offset as u64);
                 let secret = self.overlaps(start, start.saturating_add(f.len as u64));
                 let hidden = secret && !self.show_hidden;
+                if self.place_only && spec.is_none() && HEADER_TEXT_FIELDS.contains(&f.name) {
+                    if hidden {
+                        m.insert("hex".into(), marker());
+                    } else {
+                        let (text, rest) = header_text(v);
+                        m.insert("text".into(), text.map_or(Value::Null, Value::from));
+                        m.insert("rest_length".into(), rest.into());
+                    }
+                    return Value::Object(m);
+                }
                 let shown = if hidden { marker() } else { hex(v).into() };
                 m.insert("hex".into(), shown);
                 if let Some(s) = spec {

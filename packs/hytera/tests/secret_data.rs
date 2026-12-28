@@ -1064,7 +1064,7 @@ fn the_option_that_hides_unknown_content_shows_place_and_length_only_and_keeps_t
                     "{file}: {p:?}"
                 );
                 if let Shown::Content(c) = &p.2 {
-                    // a declared field of the header or of a record keeps its hex
+                    // a declared field of the header (not the three header texts) or of a record keeps its hex
                     assert_eq!(c.len() as u64, p.1, "{file}");
                 }
             }
@@ -1093,4 +1093,115 @@ fn the_option_that_hides_unknown_content_shows_place_and_length_only_and_keeps_t
         );
     }
     assert!(checked > 40);
+}
+
+/// An image with text, a zero byte and planted bytes in the three header text values.
+fn header_text_image() -> Vec<u8> {
+    let mut bytes = read(&secret_images()[0]);
+    let mut put = |at: usize, len: usize, v: &[u8]| {
+        let mut b = v.to_vec();
+        b.resize(len, 0);
+        bytes[at..at + len].copy_from_slice(&b);
+    };
+    put(
+        0x0B,
+        16,
+        b"AB\0\0\xc1\x5a\x7e\x90\xb3\xd2\xf4\xa6\xe8\x09\x1b\x2c",
+    );
+    put(0x3C, 28, b"Model X\0\xc3\xa4planted-tail");
+    // a part before the first zero byte that is not ASCII
+    put(0x6C, 12, b"1.\xff2\0\xaa\xbb\xcc");
+    bytes
+}
+
+#[test]
+fn the_three_header_texts_show_text_up_to_the_first_zero_byte_and_the_rest_by_count_with_the_option_on(
+) {
+    let bytes = header_text_image();
+    for audience in [Audience::Local, Audience::Shared] {
+        let doc = render(&bytes, audience, &PLACE_ONLY).unwrap();
+        let fields = doc["header"]["fields"].as_array().unwrap();
+        let get = |name: &str| fields.iter().find(|f| f["name"] == name).unwrap();
+        for (name, offset, length, text, rest) in [
+            ("model_code", 0x0B, 16, serde_json::json!("AB"), 13),
+            ("model_string", 0x3C, 28, serde_json::json!("Model X"), 20),
+            ("firmware_version", 0x6C, 12, serde_json::Value::Null, 7),
+        ] {
+            let f = get(name);
+            assert_eq!(f["offset"], offset, "{name}");
+            assert_eq!(f["length"], length, "{name}");
+            assert_eq!(f["text"], text, "{name}");
+            assert_eq!(f["rest_length"], rest, "{name}");
+            assert!(f.get("hex").is_none(), "{name}");
+        }
+        let all = doc.to_string();
+        for planted in [
+            &[0xc1u8, 0x5a, 0x7e, 0x90, 0xb3, 0xd2, 0xf4, 0xa6][..],
+            b"planted-tail",
+            &[0xaa, 0xbb, 0xcc],
+        ] {
+            for f in encodings(planted) {
+                assert!(!all.contains(&f), "{audience:?}: {f}");
+            }
+        }
+        // the other header fields keep their hex
+        assert!(get("directory_start").get("hex").is_some());
+    }
+    // with the option off the document keeps the hex of the three fields
+    let doc = render(&bytes, Audience::Local, &DEFAULT).unwrap();
+    let f = &doc["header"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "model_code")
+        .unwrap()
+        .clone();
+    assert!(f.get("hex").is_some() && f.get("text").is_none());
+}
+
+#[test]
+fn a_header_text_that_overlaps_a_hidden_range_keeps_the_marker_with_the_option_on() {
+    for file in secret_images() {
+        let bytes = read(&file);
+        let doc = render(&bytes, Audience::Local, &PLACE_ONLY).unwrap();
+        let hidden: Vec<_> = ranges_of(&bytes);
+        for f in doc["header"]["fields"].as_array().unwrap() {
+            let (o, l) = (f["offset"].as_u64().unwrap(), f["length"].as_u64().unwrap());
+            let overlaps = hidden.iter().any(|h| {
+                matches!(h.place, Place::Header) && h.position < o + l && o < h.position + h.length
+            });
+            if overlaps && f.get("absent").is_none() {
+                assert!(
+                    rigpack_codec::secrets::is_marker(&f["hex"]) && f.get("text").is_none(),
+                    "{file}: {f}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_render_options_are_off_by_default() {
+    let d = Options::default();
+    assert!(!d.hide_unknown_content && !d.reveal_hidden);
+    let mut shown = 0;
+    for file in secret_images() {
+        let bytes = read(&file);
+        let off = Options {
+            reveal_hidden: false,
+            hide_unknown_content: false,
+        };
+        let doc = render(&bytes, Audience::Local, &Options::default()).unwrap();
+        assert_eq!(
+            doc,
+            render(&bytes, Audience::Local, &off).unwrap(),
+            "{file}"
+        );
+        // local output with the default options shows the content of unknown bytes outside the hidden ranges
+        shown += flatten(&doc)
+            .iter()
+            .filter(|p| matches!(p.2, Shown::Content(_)))
+            .count();
+    }
+    assert!(shown > 0);
 }
