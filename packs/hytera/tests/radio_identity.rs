@@ -216,6 +216,7 @@ fn a_bad_model_text_ends_the_run_at_query_model_with_an_unexpected_answer() {
         FakeRadio::with_model(""),
         FakeRadio::with_model("AB\u{7}CD"),
         FakeRadio::with_model("AB\tCD"),
+        FakeRadio::with_model("Modell ä-1"),
     ];
     let mut surrogate = FakeRadio::good();
     surrogate.model_units = vec![0x41, 0xD800, 0x42];
@@ -232,7 +233,7 @@ fn a_bad_model_text_ends_the_run_at_query_model_with_an_unexpected_answer() {
 // REQ-6
 #[test]
 fn a_good_model_text_is_returned_exactly() {
-    for text in ["SYN-TEST", "X", "Modell ä-1"] {
+    for text in ["SYN-TEST", "X", "Model a-1 ~"] {
         let identity = run(FakeRadio::with_model(text), FIRST).result.unwrap();
         assert_eq!(identity.model, text);
     }
@@ -584,13 +585,20 @@ fn the_opener_refuses_with_its_reason_and_no_frame() {
 
 // REQ-1
 #[test]
-fn describe_gives_not_known_for_an_empty_firmware() {
+fn a_bad_firmware_text_is_not_known() {
     let identity = rigpack_proto::Identity {
         model: "M".to_string(),
         firmware: String::new(),
         size: 0,
     };
     assert_eq!(describe(&identity).firmware, None);
+    for bad in ["F\u{7}1", "Fä1"] {
+        let identity = rigpack_proto::Identity {
+            firmware: bad.to_string(),
+            ..identity.clone()
+        };
+        assert_eq!(describe(&identity).firmware, None, "{bad:?}");
+    }
     let identity = rigpack_proto::Identity {
         firmware: "F1".to_string(),
         ..identity

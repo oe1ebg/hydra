@@ -68,19 +68,23 @@ Tests: `the_read_machines_are_a_pack_error`, `the_write_machine_is_a_pack_error`
 ### Requirement: H5.5 Result
 The result SHALL hold only the model text, the firmware text or not known, the family and the model status. The machine SHALL give the kit's identity with size 0 and an empty firmware text, which means not known. The firmware SHALL always be not known in this change.
 
-Tests: `a_good_run_returns_exactly_the_four_values`, `string_answers_never_give_a_firmware_and_never_end_the_run`, `a_good_run_gives_an_identity_of_size_0_with_an_empty_firmware`
+Tests: `a_good_run_returns_exactly_the_four_values`, `string_answers_never_give_a_firmware_and_never_end_the_run`, `a_bad_firmware_text_is_not_known`, `a_good_run_gives_an_identity_of_size_0_with_an_empty_firmware`
 
 #### Scenario: Good run
 - **WHEN** a good synthetic run ends
 - **THEN** the result has exactly the four fields, the firmware is not known and the identity of the machine has size 0 and an empty firmware text
 
+#### Scenario: Bad firmware text
+- **WHEN** the firmware text of an identity is empty or is not printable ASCII
+- **THEN** the firmware is not known, and the run does not end
+
 ### Requirement: H5.6 Model text
-The model text SHALL be read from the query_model answer payload as UTF-16LE from offset 8, up to the first zero code unit or the end of the 72 bytes. This form is the generator's and is unconfirmed. A text that does not decode, is empty or holds a control character SHALL end the run with an unexpected-answer error at query_model.
+The model text SHALL be read from the query_model answer payload as UTF-16LE from offset 8, up to the first zero code unit or the end of the 72 bytes. This form is the generator's and is unconfirmed. A text that does not decode, is empty or is not printable ASCII SHALL end the run with an unexpected-answer error at query_model.
 
 Tests: `a_bad_model_text_ends_the_run_at_query_model_with_an_unexpected_answer`, `a_good_model_text_is_returned_exactly`, `the_text_ends_at_the_first_zero_unit`
 
 #### Scenario: Bad text
-- **WHEN** the model text is empty, holds an unpaired surrogate or holds a control character
+- **WHEN** the model text is empty, holds an unpaired surrogate, a control character or another character outside printable ASCII
 - **THEN** the run ends with an unexpected-answer error that names query_model and gives no identity
 
 #### Scenario: Good text

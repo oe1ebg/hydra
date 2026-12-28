@@ -7,6 +7,7 @@
 
 use rigpack_proto::{Action, Failure, Identity, Machine, Outcome, Reason};
 
+use super::printable_ascii;
 use crate::proto::{connect_request, data_request, AnswerChecker, AnswerError, Assembler, Step};
 
 /// The wait for each answer, in milliseconds. It is the `timeout_ms` of the declared identify steps (a test compares).
@@ -54,7 +55,8 @@ fn plan() -> Vec<Request> {
 
 /// The model text of a `query_model` answer payload: UTF-16LE from offset 8, up to the first zero code unit or the end
 /// of the 72 bytes. `None` for a payload that has the wrong size, a text that does not decode, an empty text or a text
-/// with a control character. The form is the synthetic generator's, not confirmed on a radio.
+/// that is not printable ASCII. The form is the synthetic generator's, not confirmed on a radio: with another form, the
+/// text could hold private bytes as other characters.
 pub(crate) fn model_text(payload: &[u8]) -> Option<String> {
     if payload.len() != PAYLOAD_LEN {
         return None;
@@ -68,7 +70,7 @@ pub(crate) fn model_text(payload: &[u8]) -> Option<String> {
     let text: String = char::decode_utf16(units)
         .collect::<Result<String, _>>()
         .ok()?;
-    if text.is_empty() || text.chars().any(char::is_control) {
+    if text.is_empty() || !printable_ascii(&text) {
         return None;
     }
     Some(text)
@@ -261,6 +263,13 @@ mod tests {
         assert_eq!(model_text(&payload_with(&[])), None);
         assert_eq!(model_text(&payload_with(&[0x41, 0xD800, 0x42])), None);
         assert_eq!(model_text(&payload_with(&[0x41, 0x0007, 0x42])), None);
+        assert_eq!(model_text(&payload_with(&[0x41, 0x007F])), None);
+        assert_eq!(model_text(&payload_with(&[0x41, 0x00E4])), None);
+        assert_eq!(model_text(&payload_with(&[0x41, 0x202E])), None);
+        // an ASCII text in the place of the UTF-16LE text
+        let mut p = vec![0u8; PAYLOAD_LEN];
+        p[TEXT_START..TEXT_START + 6].copy_from_slice(b"SYN-10");
+        assert_eq!(model_text(&p), None);
         assert_eq!(model_text(&[0; 10]), None);
     }
 

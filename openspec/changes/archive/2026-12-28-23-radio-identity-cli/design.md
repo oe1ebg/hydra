@@ -20,8 +20,10 @@ and the identity queries. The owner's approval settled the points below.
 4. **Result.** Four values: model text, firmware (not known), family and model status. The machine gives the kit's
    identity with size 0 and an empty firmware.
 5. **Model text.** UTF-16LE from offset 8 of the answer payload, up to the first zero unit. This is the form of the
-   synthetic generator, not confirmed on a radio (open). A text that does not decode, is empty or holds a control
-   character is an unexpected answer at query_model.
+   synthetic generator, not confirmed on a radio (open). A text that does not decode, is empty or holds a
+   character outside printable ASCII is an unexpected answer at query_model. With another text form, private bytes
+   could show as other characters: this check stops an ASCII text that is read as UTF-16LE. It does not stop bytes
+   behind a text without a zero unit when they are printable ASCII in UTF-16LE.
 6. **Family.** Declared patterns over the model text and the firmware text, each with a status, a source kind and
    a verdict. The first family has two model-text prefixes, both confirmed on real radios (source kind: radio). The
    second product id belongs to the older family (one radio, unconfirmed), and no pattern of that family is declared

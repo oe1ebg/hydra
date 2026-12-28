@@ -166,10 +166,16 @@ pub fn model_status(model: &str) -> ModelStatus {
     model_status_in(crate::spec(), model)
 }
 
-/// The result for an identity that the identify machine gave. The firmware is not known when its text is empty.
+/// True when every character of `text` is printable ASCII (space to `~`).
+fn printable_ascii(text: &str) -> bool {
+    text.chars().all(|c| matches!(c, ' '..='~'))
+}
+
+/// The result for an identity that the identify machine gave. The firmware is not known when its text is empty or not
+/// printable ASCII.
 pub fn describe(identity: &Identity) -> RadioIdentity {
     let firmware = Some(identity.firmware.as_str())
-        .filter(|f| !f.is_empty())
+        .filter(|f| !f.is_empty() && printable_ascii(f))
         .map(str::to_string);
     RadioIdentity {
         family: family_of(&identity.model, firmware.as_deref()),
