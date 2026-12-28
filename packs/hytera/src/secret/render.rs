@@ -251,9 +251,12 @@ pub fn render(
     // the bytes with no known meaning in the records of the five nodes of the tables are hidden in local output too
     // (the owner's decision of 2026-12-27); another person gets no content of them anyway
     let mut all: Vec<(u64, u64)> = merge(&hidden);
+    let mut for_tables = all.clone();
     if audience == Audience::Local {
-        all.extend(tables::undecoded_ranges(&dir, resolution.layout));
+        all.extend(tables::undecoded_ranges_all(&dir, resolution.layout));
+        for_tables.extend(tables::undecoded_ranges(&dir, resolution.layout));
     }
+    let for_tables = merge_pairs(for_tables);
     let cx = Cx {
         audience,
         show_hidden,
@@ -375,7 +378,7 @@ pub fn render(
     // the tables hold record content, so only local output has them; an image of another layout has none
     if audience == Audience::Local {
         let hide = tables::Hide {
-            ranges: &cx.ranges,
+            ranges: &for_tables,
             reveal: show_hidden,
         };
         if let Some(t) = tables::build(&dir, resolution.layout, &hide) {

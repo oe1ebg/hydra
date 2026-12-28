@@ -386,6 +386,16 @@ pub fn build(dir: &Directory<'_>, layout: Option<LayoutId>, hide: &Hide<'_>) -> 
 /// (start, end) pairs in the image. They have no known meaning, and the pack cannot rule out a password, a key or an
 /// identifier in them, so local output hides them (capability `codeplug-tables`). Other layouts give none.
 pub fn undecoded_ranges(dir: &Directory<'_>, layout: Option<LayoutId>) -> Vec<(u64, u64)> {
+    undecoded(dir, layout, true)
+}
+
+/// Like [`undecoded_ranges`], but also with the member entries that the tables show. The raw records hide these
+/// bytes too: the tables view decodes them, the raw view has no meaning for them.
+pub fn undecoded_ranges_all(dir: &Directory<'_>, layout: Option<LayoutId>) -> Vec<(u64, u64)> {
+    undecoded(dir, layout, false)
+}
+
+fn undecoded(dir: &Directory<'_>, layout: Option<LayoutId>, keep_shown: bool) -> Vec<(u64, u64)> {
     let mut out = Vec::new();
     if layout != Some(LayoutId::FirstFamily) {
         return out;
@@ -398,7 +408,7 @@ pub fn undecoded_ranges(dir: &Directory<'_>, layout: Option<LayoutId>) -> Vec<(u
             let fields = declared_fields(layout, n.table_id);
             for r in &n.records {
                 let base = record_base(n, r.index, r.bytes.len());
-                let keep = if n.table_id == 35 {
+                let keep = if n.table_id == 35 && keep_shown {
                     let shown = shown_entries(dir, r.index, r.bytes.len());
                     let e = MEMBER_ENTRIES;
                     Some((e.start, e.start + e.width * shown))
