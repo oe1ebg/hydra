@@ -375,9 +375,26 @@ fn the_status_comes_from_the_models_list_by_an_exact_compare() {
 
 // REQ-8
 #[test]
-fn the_pack_declares_no_model_so_every_model_is_unknown() {
-    for model in ["SYN-1", FAMILY_PATTERNS[0].prefix, support::MODEL] {
-        assert_eq!(model_status(model), ModelStatus::Unknown);
+fn the_pack_lists_one_model_as_unverified_and_every_other_is_unknown() {
+    const LISTED: &str = "HP785-000G0000-MB00DC-Uv-0-G";
+    assert_eq!(model_status(LISTED), ModelStatus::Unverified);
+    assert_eq!(model_status(LISTED).name(), "unverified");
+    let mut others: Vec<String> = FAMILY_PATTERNS
+        .iter()
+        .map(|p| p.prefix.to_string())
+        .collect();
+    others.extend([
+        "SYN-1".to_string(),
+        support::MODEL.to_string(),
+        LISTED.replace("HP785", "HP786"),
+        LISTED[..LISTED.len() - 1].to_string(),
+        format!("{LISTED}X"),
+        format!("{LISTED} "),
+        LISTED.to_lowercase(),
+        LISTED.to_uppercase().replace("UV", "uV"),
+    ]);
+    for model in others {
+        assert_eq!(model_status(&model), ModelStatus::Unknown, "{model}");
     }
     let identity = run(FakeRadio::good(), FIRST).result.unwrap();
     assert_eq!(identity.model_status, ModelStatus::Unknown);

@@ -8,8 +8,8 @@ the kit's driver, which runs the session, the gate and the transport. The result
 is checked and dropped. The run sends only frames of the read allowlist and needs no opt-in (safety rules S1 to S5).
 
 Source kinds: "radio" (the family prefixes, confirmed on real radios), "analysis of the vendor protocol", and
-"generator" for the form of the model text, which is unconfirmed. The meaning of the string and block answers and
-the verified model texts are open.
+"generator" and "radio" for the form of the model text, which is unconfirmed: one radio is its only real source. The
+meaning of the string and block answers and the verified model texts are open.
 
 ## Requirements
 
@@ -79,9 +79,13 @@ Tests: `a_good_run_returns_exactly_the_four_values`, `string_answers_never_give_
 - **THEN** the firmware is not known, and the run does not end
 
 ### Requirement: H5.6 Model text
-The model text SHALL be read from the query_model answer payload as UTF-16LE from offset 8, up to the first zero code unit or the end of the 72 bytes. This form is the generator's and is unconfirmed. A text that does not decode, is empty or is not printable ASCII SHALL end the run with an unexpected-answer error at query_model.
+The model text SHALL be read from the query_model answer payload as UTF-16LE from offset 8, up to the first zero code unit or the end of the 72 bytes. The form is unconfirmed. A text that is empty, does not decode or is not printable ASCII SHALL end the run with an unexpected-answer error at query_model.
 
 Tests: `a_bad_model_text_ends_the_run_at_query_model_with_an_unexpected_answer`, `a_good_model_text_is_returned_exactly`, `the_text_ends_at_the_first_zero_unit`
+
+#### Scenario: Source of the form
+- **WHEN** the source of the form of the model text is asked
+- **THEN** the source kinds are generator and radio, and the form stays unconfirmed because only one radio has shown it
 
 #### Scenario: Bad text
 - **WHEN** the model text is empty, holds an unpaired surrogate, a control character or another character outside printable ASCII
@@ -109,17 +113,17 @@ Tests: `the_family_follows_the_patterns_and_nothing_else`, `the_declared_pattern
 - **THEN** the first gives the first family and the other gives not known, for product id 0x0A11 and for 0x0A12 alike
 
 ### Requirement: H5.8 Model status
-The status SHALL be verified, unverified or unknown. It SHALL come from the models list of the pack's version declaration by an exact compare and SHALL NOT depend on the family. The declaration lists no model, so every real model is unknown. The identity queries SHALL need no opt-in.
+The status SHALL be verified, unverified or unknown. It SHALL come from the models list of the pack's version declaration by an exact compare and SHALL NOT depend on the family. The declaration lists exactly one model, `HP785-000G0000-MB00DC-Uv-0-G`, as unverified, and every other model is unknown. The identity queries SHALL need no opt-in.
 
-Tests: `the_status_comes_from_the_models_list_by_an_exact_compare`, `the_pack_declares_no_model_so_every_model_is_unknown`
+Tests: `the_status_comes_from_the_models_list_by_an_exact_compare`, `the_pack_lists_one_model_as_unverified_and_every_other_is_unknown`
 
 #### Scenario: Synthetic models list
 - **WHEN** a synthetic list has one verified and one unverified model
 - **THEN** each gives its status, and an unlisted model or one that differs in one character or in case is unknown
 
 #### Scenario: Own declaration
-- **WHEN** the status of a synthetic model text is asked with the pack's own declaration
-- **THEN** it is unknown
+- **WHEN** the status of the listed model text is asked with the pack's own declaration
+- **THEN** it is unverified, and a synthetic model text, a family prefix or a changed form of the listed text is unknown
 
 ### Requirement: H5.9 Private values
 Every value of an identity answer other than the model and the firmware SHALL be private: the whole query_block answer, every query_string answer and the model answer outside the model text. The machine SHALL drop them. They SHALL NOT reach a result, output, error, log or debug text, not even as a hash.
