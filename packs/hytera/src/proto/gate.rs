@@ -21,8 +21,9 @@ pub const STREAM_LENGTH_BOUND: &str = "stream_length";
 /// The refinement every allowlist entry names: both checksums and the sizes of the envelope hold.
 const ENVELOPE_CHECKSUMS: &str = "envelope_checksums";
 
-/// The pack type of the gate. It is private: nothing outside this module builds a gate of the pack.
-struct HyteraGate;
+/// The pack type of the gate. Only the module `proto` sees it: the gate here and the kit's driver of the identify run
+/// (`driver`) use it. Nothing outside `proto` builds a gate of the pack.
+pub(super) struct HyteraGate;
 
 impl GatePack for HyteraGate {
     const ID: &'static str = "hydra.hytera";

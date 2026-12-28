@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["packs/hytera"]
+members = ["packs/hytera", "product"]
 
 [workspace.package]
 version = "0.0.0"
@@ -12,6 +12,8 @@ publish = false
 [workspace.dependencies]
 rigpack-codec = { git = "https://github.com/oe1ebg/rigpack", rev = "c407551cbeac827a5442c35ee7f1d13a880d71a1" }
 rigpack-io = { git = "https://github.com/oe1ebg/rigpack", rev = "c407551cbeac827a5442c35ee7f1d13a880d71a1", default-features = false }
+rigpack-cli = { git = "https://github.com/oe1ebg/rigpack", rev = "c407551cbeac827a5442c35ee7f1d13a880d71a1" }
+rigpack-spec = { git = "https://github.com/oe1ebg/rigpack", rev = "c407551cbeac827a5442c35ee7f1d13a880d71a1" }
 rigpack-proto = { git = "https://github.com/oe1ebg/rigpack", rev = "c407551cbeac827a5442c35ee7f1d13a880d71a1" }
 
 [workspace.lints.rust]

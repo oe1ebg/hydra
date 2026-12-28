@@ -141,6 +141,14 @@ Tests: `the_read_is_declared_with_the_kits_prepared_read_members`, and the tests
 #### Scenario: Condition of a live read
 - **WHEN** a change adds a live read or a driver pack
 - **THEN** that change settles each of these gaps, in the kit or in the pack, before the first frame goes to a radio
+- **AND** the identify run settles them for itself only (scenario "Kit gaps in the identify run"), so every gap stays open for the codeplug read
+
+#### Scenario: Kit gaps in the identify run
+- **WHEN** the identify run of capability `radio-identity` is read against the gaps above
+- **THEN** no enter frame is sent, so a leave after a lost enter answer, a missing connect before enter and a late answer joined with the leave answer cannot occur
+- **AND** the gate of the identify step has no product id, but the machine is fixed, all six frames are approved for both product ids, the DriverPack is private and H2.3 refuses other devices
+- **AND** stale bytes at open end the run with no identity (the checks of the kit), and the pack's assembler refuses extra bytes
+- **AND** the error names the step and the kit's reason and shows no status number; the missing text in the kit's hook error is reported and not worked around
 
 ### Requirement: H4.8 Gate sweeps
 With correct checksums, only allowlisted frames SHALL pass the gate in each sweep of the scenario.

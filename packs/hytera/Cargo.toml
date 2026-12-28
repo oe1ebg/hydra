@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 rigpack-codec.workspace = true
 rigpack-proto.workspace = true
+# The pack names the kit's spec types (a region list, the model status) in its DriverPack.
+rigpack-spec.workspace = true
 # The documents of the kit (the redaction marker and the unknown-bytes entries) are JSON values.
 serde_json = "1"
 # The kit's USB opener (nusb backend). The pack only builds the opener from its own declaration.

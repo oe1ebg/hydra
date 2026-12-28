@@ -173,7 +173,50 @@ pub struct FakeRadio {
     pub stream: Vec<u8>,
     pub late: VecDeque<Vec<u8>>,
     pub disconnected: bool,
+    /// The model text of the model answer (synthetic), as UTF-16 code units.
+    pub model_units: Vec<u16>,
+    /// The text of every string answer (synthetic), as UTF-16 code units.
+    pub string_units: Vec<u16>,
+    /// Put the planted markers into every private value of the identity answers.
+    pub plant: bool,
     blocks_failed: u8,
+}
+
+/// The synthetic model text of a good fake radio.
+pub const MODEL: &str = "TEST-100-X";
+
+/// The markers that a planted fake radio puts into the private values of its identity answers: the identity block,
+/// the bytes of the model answer outside the model text, and the string answers.
+pub const MARKER_BLOCK: &[u8] = b"PLANT-BLOCK-VALUE-0123456789-ABC";
+pub const MARKER_MODEL_HEAD: &[u8] = b"PLM-HEA";
+pub const MARKER_MODEL_TAIL: &[u8] = b"PLANT-MODEL-TAIL-ZZZ";
+pub const MARKER_STRING_HEAD: &[u8] = b"PLS";
+pub const MARKER_STRING_BODY: &[u8] = b"PLANT-STRING-BODY-VALUE-QQQ-0123456789-0123456789";
+
+pub fn markers() -> Vec<&'static [u8]> {
+    vec![
+        MARKER_BLOCK,
+        MARKER_MODEL_HEAD,
+        MARKER_MODEL_TAIL,
+        MARKER_STRING_HEAD,
+        MARKER_STRING_BODY,
+    ]
+}
+
+/// The 72-byte payload of a model answer: status 00, the head bytes, 00 padding, the text as UTF-16LE from offset 8.
+fn model_payload(units: &[u16], plant: bool) -> Vec<u8> {
+    let mut p = vec![0u8; 72];
+    let mut at = 8;
+    for unit in units {
+        p[at..at + 2].copy_from_slice(&unit.to_le_bytes());
+        at += 2;
+    }
+    if plant {
+        p[1..8].copy_from_slice(MARKER_MODEL_HEAD);
+        let tail_at = at + 2;
+        p[tail_at..tail_at + MARKER_MODEL_TAIL.len()].copy_from_slice(MARKER_MODEL_TAIL);
+    }
+    p
 }
 
 pub const STREAM_LENGTH: u32 = 3000;
@@ -181,6 +224,20 @@ pub const STREAM_LENGTH: u32 = 3000;
 impl FakeRadio {
     pub fn good() -> Self {
         Self::failing(0, Fail::None)
+    }
+
+    /// A good radio that answers the model query with `text`.
+    pub fn with_model(text: &str) -> Self {
+        let mut radio = Self::good();
+        radio.model_units = text.encode_utf16().collect();
+        radio
+    }
+
+    /// A good radio whose private values hold the planted markers.
+    pub fn planted() -> Self {
+        let mut radio = Self::good();
+        radio.plant = true;
+        radio
     }
 
     pub fn failing(opcode: u16, mode: Fail) -> Self {
@@ -192,6 +249,9 @@ impl FakeRadio {
             stream: (0..STREAM_LENGTH).map(|i| (i * 7 + 1) as u8).collect(),
             late: VecDeque::new(),
             disconnected: false,
+            model_units: MODEL.encode_utf16().collect(),
+            string_units: vec![],
+            plant: false,
             blocks_failed: 0,
         }
     }
@@ -211,10 +271,21 @@ impl FakeRadio {
         let n = self.counter;
         let payload = &request[17..request.len() - 2];
         let body: Vec<u8> = match op {
+            0x0205 if self.plant => [vec![0; 8], MARKER_BLOCK.to_vec()].concat(),
             0x0205 => [vec![0; 8], vec![9; 32]].concat(),
-            0x0203 => vec![0; 72],
+            0x0203 => model_payload(&self.model_units, self.plant),
             // the string answer repeats the index of the request
-            0x0201 => [vec![0; 4], vec![payload[0], 0, 0, 0], vec![0; 64]].concat(),
+            0x0201 => {
+                let mut b = [vec![0; 4], vec![payload[0], 0, 0, 0], vec![0; 64]].concat();
+                for (i, unit) in self.string_units.iter().enumerate() {
+                    b[8 + 2 * i..10 + 2 * i].copy_from_slice(&unit.to_le_bytes());
+                }
+                if self.plant {
+                    b[1..4].copy_from_slice(MARKER_STRING_HEAD);
+                    b[8..8 + MARKER_STRING_BODY.len()].copy_from_slice(MARKER_STRING_BODY);
+                }
+                b
+            }
             0x01C5 => [vec![0, 0], 185u16.to_le_bytes().to_vec(), vec![5; 185]].concat(),
             0x01D3 => [
                 vec![0, 0],
