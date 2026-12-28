@@ -16,7 +16,7 @@ Licence: MIT, see `LICENSE`.
 
 `hydra radio-info` reads the identity of the connected radio and shows four values: the model, the firmware, the
 family and the model status. It sends six read-only identity frames through the kit's gate, enters no read mode and
-writes nothing. The firmware is "not known" and every model has the status "unknown" until later changes name them.
+writes nothing. The firmware is "not known" and one model is listed as "unverified" and every other model is "unknown". No model has a read or write allowance yet.
 Connect one radio, then run:
 
 ```sh
