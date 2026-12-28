@@ -3,8 +3,9 @@
 //! Now it holds the USB declaration of the known radios (capability `usb-discovery`), the vendor file format
 //! (capability `vendor-file`, module `file`), the directory inside an image (capability `image-directory`,
 //! module `image`), the layout of an image (capability `layout-resolution`, module `layout`), the hidden secret
-//! and private ranges (capability `secret-data`, module `secret`), the tables of the first family (capability `codeplug-tables`, module `tables`) and the frame layers and the read allowlist of
-//! the read path (capabilities `frame-protocol` and `read-gate`, module `proto`). The pack opens no device and
+//! and private ranges (capability `secret-data`, module `secret`), the tables of the first family (capability
+//! `codeplug-tables`, module `tables`) and the frame layers and the read allowlist of the read path
+//! (capabilities `frame-protocol` and `read-gate`, module `proto`). The pack opens no device and
 //! sends no frame itself: the kit's opener applies the USB declaration when a session starts, and every frame
 //! goes through the kit's gate. The other modules work on byte buffers only.
 

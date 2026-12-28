@@ -382,9 +382,9 @@ pub fn build(dir: &Directory<'_>, layout: Option<LayoutId>, hide: &Hide<'_>) -> 
     }))
 }
 
-/// The bytes of the records of the five nodes that no declared field and no shown member entry explains, as
-/// (start, end) pairs in the image. They have no known meaning, and the pack cannot rule out a password, a key or an
-/// identifier in them, so local output hides them (capability `codeplug-tables`). Other layouts give none.
+/// The bytes of the five nodes that no declared field and no shown member entry explains, as (start, end) pairs in
+/// the image, also those outside a whole record. They have no known meaning, and the pack cannot rule out a password,
+/// a key or an identifier in them, so local output hides them (capability `codeplug-tables`). Other layouts give none.
 pub fn undecoded_ranges(dir: &Directory<'_>, layout: Option<LayoutId>) -> Vec<(u64, u64)> {
     undecoded(dir, layout, true)
 }
@@ -402,7 +402,11 @@ fn undecoded(dir: &Directory<'_>, layout: Option<LayoutId>, keep_shown: bool) ->
     }
     for m in &dir.modules {
         for n in &m.nodes {
-            if !matches!(n.table_id, 38 | 39 | 704 | 36 | 35) {
+            // damage can hit one of the two ids of a node, so either one counts
+            if ![n.table_id, n.header_id]
+                .iter()
+                .any(|id| matches!(id, 38 | 39 | 704 | 36 | 35))
+            {
                 continue;
             }
             let fields = declared_fields(layout, n.table_id);
@@ -433,6 +437,12 @@ fn undecoded(dir: &Directory<'_>, layout: Option<LayoutId>, keep_shown: bool) ->
                         out.push((base.saturating_add(x as u64), base.saturating_add(y as u64)));
                     }
                 }
+            }
+            // the bytes that no given record holds: a node without a record length, or a cut record
+            let held = n.records.iter().map(|r| r.bytes.len()).sum::<usize>();
+            if held < n.data.len() {
+                let at = |offset: usize| n.data_position.saturating_add(offset as u64);
+                out.push((at(held), at(n.data.len())));
             }
         }
     }

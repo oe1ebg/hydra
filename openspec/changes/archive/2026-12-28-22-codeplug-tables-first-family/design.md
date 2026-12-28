@@ -12,7 +12,7 @@ run. The link is unconfirmed.
    identifiers in these records) has not arrived, so the pack cannot rule them out. Local output shows these bytes
    with the kit's marker and their place and length. `reveal_hidden` shows them as in H11.4. The raw image and the
    round trip of H9.6 do not change. The shown member entries of node 35 are decoded bytes and stay visible. The bytes
-   after the last counted entry are undecoded. Rejected: a new span in H11.1. A span would be a claim about a fact
+   after the last counted entry are undecoded, and so are the bytes of these nodes that no whole record holds. Rejected: a new span in H11.1. A span would be a claim about a fact
    that we do not have. These ranges are computed from the declared fields, so they are not in the list `hidden_ranges`.
 3. **Zone link by physical index.** Node 36 and node 35 are paired by the same physical index (unconfirmed, marked
    in every zone). Member i is read from entry 2i-1 (its first stored copy). A copy at entry 2i that differs is marked.

@@ -248,8 +248,8 @@ pub fn render(
     let resolution = layout::resolve(&dir);
     let hidden = hidden_ranges(&dir, resolution.layout);
     let show_hidden = audience == Audience::Local && options.reveal_hidden;
-    // the bytes with no known meaning in the records of the five nodes of the tables are hidden in local output too
-    // (the owner's decision of 2026-12-27); another person gets no content of them anyway
+    // the bytes with no known meaning in the five nodes of the tables are hidden in local output too (the owner's
+    // decision of 2026-12-27); another person gets no content of them anyway
     let mut all: Vec<(u64, u64)> = merge(&hidden);
     let mut for_tables = all.clone();
     if audience == Audience::Local {

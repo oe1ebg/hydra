@@ -14,9 +14,9 @@ Source kind: "analysis of vendor files". The kit's dictionary is `spec/fields.js
 ## Requirements
 
 ### Requirement: H10.1 Declared fields
-The pack SHALL declare each field of nodes 38, 39, 704, 36 and 35 of the first family once, with key, node, offset, width, byte order, type, values, status and source kind "analysis of vendor files". The kit's dictionary holds what it can express. The repeated member entries of node 35 are declared in the layout module only.
+The pack SHALL declare each field of nodes 38, 39, 704, 36 and 35 of the first family once, with key, node, offset, width, byte order, type, values, status and source kind "analysis of vendor files". The kit's dictionary holds what it can express. The repeated member entries of node 35 are declared in the layout module only. For all five nodes, a field that does not fit entirely into its record SHALL be absent.
 
-Tests: `the_dictionary_declares_each_field_once_and_equals_the_code_table`, `the_statuses_and_places_are_those_of_the_request`
+Tests: `the_dictionary_declares_each_field_once_and_equals_the_code_table`
 
 #### Scenario: Dictionary and code table
 - **WHEN** the dictionary and the code table are read
@@ -29,6 +29,8 @@ Tests: `the_dictionary_declares_each_field_once_and_equals_the_code_table`, `the
 - **AND** node 36 has name (+0, 32 bytes, confirmed), member count (+0x20, u16 little endian, confirmed), cache first member (+0x22, unconfirmed), cache first member kind (+0x24, 0 digital and 1 analog, unconfirmed) and cache second member (+0x26, 0 is none, unconfirmed)
 - **AND** node 35 has own slot (+0, unconfirmed), member count (+4, confirmed), data bytes (+6, unconfirmed), total size (+10, unconfirmed) and the member entries (u16 position, u16 kind, confirmed)
 - **AND** the bytes of node 35 at +2, +8 and +12 are in no field
+
+Tests of this scenario: `the_statuses_and_places_are_those_of_the_request`
 
 ### Requirement: H10.2 Other layouts
 Only the layout `first_family` SHALL have declared fields and tables. For the older family, variants A and B and a layout that is not known, the document of `render` SHALL equal the document made with no declared fields, and SHALL have no member `tables`.
@@ -121,8 +123,15 @@ Tests: `a_hidden_name_shows_the_marker_also_as_the_name_of_a_target`
 - **THEN** each channel name in `tables` and each member target name shows the marker, and no name is in the output in any encoding
 - **AND** with `reveal_hidden` the names appear and the document says that hidden values are included
 
+#### Scenario: Hidden zone nodes
+- **WHEN** node 36 or node 35 is hidden as a whole
+- **THEN** with node 36 hidden each zone has the mark `members_hidden` and no members
+- **AND** with node 35 hidden the position and the kind of each member show the marker, with no target
+
+Tests of this scenario: `a_hidden_zone_node_hides_the_count_the_members_and_their_targets`
+
 ### Requirement: H10.10 Undecoded bytes
-Until the facts for the secret ranges of these records arrive, local output SHALL hide the bytes with no known meaning in the records of nodes 38, 39, 704, 36 and 35 of the first family with the kit's marker, and show their place and length. Decoded fields and counted member entries SHALL stay visible. `reveal_hidden` SHALL show the hidden bytes as in H11.4. The raw image SHALL NOT change.
+Until the facts for the secret ranges of these records arrive, local output SHALL hide the bytes with no known meaning in the data of nodes 38, 39, 704, 36 and 35 of the first family with the kit's marker, and show their place and length. Decoded fields SHALL stay visible, and counted members in `tables`. `reveal_hidden` SHALL show the hidden bytes as in H11.4. The raw image SHALL NOT change.
 
 Tests: `the_bytes_with_no_known_meaning_are_hidden_and_come_back_with_reveal`
 
@@ -130,6 +139,27 @@ Tests: `the_bytes_with_no_known_meaning_are_hidden_and_come_back_with_reveal`
 - **WHEN** a first-family image is output for local use
 - **THEN** each unknown piece in these records shows the marker, its place and its length
 - **AND** with `reveal_hidden` it shows its content
+
+#### Scenario: Bytes outside a whole record
+- **WHEN** the layout is `first_family`, and one of these nodes has bytes that no whole record holds (record count 0, a length that does not divide, or a record that passes the image end), or only one of the two ids of a node is one of the five
+- **THEN** its unknown bytes show the marker, their place and their length, and `reveal_hidden` shows each byte
+
+Tests of this scenario: `the_undecoded_bytes_of_each_of_the_five_nodes_are_hidden_also_outside_a_whole_record`
+
+#### Scenario: Damage that is not covered
+- **WHEN** damage hits the record count, the data length or the node table id of one of these nodes that occurs once, so that the layout is `not_known`
+- **THEN** nothing of this requirement applies (H10.2), and local output shows the undecoded bytes of all five nodes, also without `reveal_hidden`
+- **AND** when damage hits the position of the module table, of a module, of a node table or of a node, or both ids of a node, the node can be no longer recognised, and local output can show its undecoded bytes as those of another node
+- **AND** a wrong position, count or length can put undecoded bytes in the place of a declared field or a counted member, and local output shows them
+
+Tests of this scenario: `only_the_first_family_gets_tables_and_fields` for the layout that is not known; no test for the rest
+
+#### Scenario: Member entries
+- **WHEN** a zone lists its counted members
+- **THEN** `tables` shows each member from its first stored copy, and the record of node 35 shows the marker for all its entries
+- **AND** a copy that differs has the mark `copy_differs`, and its value shows only with `reveal_hidden`
+
+Tests of this scenario: `zone_counts_are_authoritative_and_bounded_by_the_record`, `the_undecoded_bytes_of_each_of_the_five_nodes_are_hidden_also_outside_a_whole_record`
 
 ### Requirement: H10.11 Shared output
 Shared output SHALL have no member `tables` and SHALL show no content of a record, also not of a declared field: only the place and the length. The declared header fields SHALL stay as they are.

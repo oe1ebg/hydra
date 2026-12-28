@@ -5,7 +5,7 @@
 mod common;
 
 use common::*;
-use hydra_pack::image::read_directory;
+use hydra_pack::image::{read_directory, Directory, Node};
 use hydra_pack::layout::{
     declared_fields, decode_record, field_specs, first_family_fields, record_key, resolve, Holds,
     LayoutId, Status, MEMBER_ENTRIES, NODE_35, SOURCE,
@@ -52,6 +52,11 @@ fn first_family_images(m: &[Entry]) -> Vec<String> {
         .filter(|e| e["type"] == "layout" && e["layout"] == "first_family")
         .map(|e| e["file"].clone())
         .collect()
+}
+
+fn node_of<'d, 'a>(d: &'d Directory<'a>, id: u16) -> &'d Node<'a> {
+    let mut nodes = d.modules.iter().flat_map(|m| &m.nodes);
+    nodes.find(|n| n.table_id == id).unwrap()
 }
 
 fn field<'a>(entry: &'a Value, name: &str) -> &'a Value {
@@ -325,6 +330,31 @@ fn a_name_that_does_not_decode_shows_hex_and_a_mark() {
     let z: Vec<&Value> = t["zones"].as_array().unwrap().iter().collect();
     assert_eq!(field(z[2], "name")["marks"], json!(["control_character"]));
     assert_eq!(field(z[3], "name")["marks"], json!(["not_decoded"]));
+    // the borders of the control characters, in the name of the first live digital channel
+    let mut b = read("dir_tables_basic.sample");
+    let at = {
+        let d = read_directory(&b).unwrap();
+        let n = node_of(&d, 38);
+        n.data_position as usize + n.live[0].physical * 120
+    };
+    for (unit, control) in [
+        (0x1F_u16, true),
+        (0x20, false),
+        (0x7E, false),
+        (0x7F, true),
+        (0x80, true),
+        (0x9F, true),
+        (0xA0, false),
+    ] {
+        b[at..at + 2].copy_from_slice(&unit.to_le_bytes());
+        let doc = render(&b, Audience::Local, &DEFAULT).unwrap();
+        let n = field(&doc["tables"]["digital_channels"][0], "name");
+        if control {
+            assert_eq!(n["marks"], json!(["control_character"]), "{unit:x}");
+        } else {
+            assert!(n["value"].is_string(), "{unit:x}");
+        }
+    }
 }
 
 #[test]
@@ -580,6 +610,130 @@ fn the_bytes_with_no_known_meaning_are_hidden_and_come_back_with_reveal() {
         .any(|&(a, b)| a <= east_list + 14 && east_list + 14 < b));
     // the image is not changed
     assert_eq!(read(file), bytes);
+}
+
+/// The basic image with one more module at its end, which holds one node with no live record. `length` is the data
+/// length that the node states; `data` is what the image has of it.
+fn with_node(table_id: u16, header_id: u16, count: u32, length: usize, data: &[u8]) -> Vec<u8> {
+    let mut b = read("dir_tables_basic.sample");
+    let table = u32::from_le_bytes(b[0xC4..0xC8].try_into().unwrap()) as usize;
+    let modules = b[table..table + 5 * usize::from((b[0] >> 1) & 7)].to_vec();
+    let start = b.len();
+    let id = 7u8;
+    b[0] += 2;
+    b[0xC4..0xC8].copy_from_slice(&(start as u32 + 26).to_le_bytes());
+    // the module header and its node table
+    let node_offset = 6 + modules.len() as u32 + 5;
+    b.extend((u32::from(id) << 5 | 1 << 16).to_le_bytes());
+    b.extend([0; 8]);
+    b.extend((node_offset + 22 + length as u32).to_le_bytes());
+    b.extend(20u32.to_le_bytes());
+    b.extend(table_id.to_le_bytes());
+    b.extend(node_offset.to_le_bytes());
+    // the module table
+    b.extend(modules);
+    b.push(id);
+    b.extend((start as u32 - 0xC8).to_le_bytes());
+    // the node header, then its data up to the image end
+    b.extend((u32::from(header_id) | count << 16).to_le_bytes());
+    b.extend([0; 10]);
+    b.extend((length as u32).to_le_bytes());
+    b.extend([0; 4]);
+    b.extend(data);
+    b
+}
+
+#[test]
+fn the_undecoded_bytes_of_each_of_the_five_nodes_are_hidden_also_outside_a_whole_record() {
+    // the record length and the declared fields (offset, width), written out here and not taken from the pack
+    let nodes = [
+        (38, 120, vec![(0, 32)]),
+        (39, 100, vec![(0, 32)]),
+        (704, 160, vec![(4, 32)]),
+        (
+            36,
+            40,
+            vec![(0, 32), (0x20, 2), (0x22, 2), (0x24, 2), (0x26, 2)],
+        ),
+        (35, 3598, vec![(0, 2), (4, 2), (6, 2), (10, 2)]),
+    ];
+    for (id, len, fields) in nodes {
+        let data: Vec<u8> = (0..2 * len + 1)
+            .map(|i| (i * 7 + i / 256) as u8 | 1)
+            .collect();
+        let cut = len + len / 2;
+        // table id, header id, record count, stated length, bytes in the image, whole records with declared fields
+        for (table_id, header_id, count, length, have, whole) in [
+            (id, id, 0, len, len, 0),
+            (id, id, 2, 2 * len + 1, 2 * len + 1, 0),
+            (id, id, 2, 2 * len, cut, 1),
+            (900, id, 1, len, len, 0),
+            (900, id, 0, len, len, 0),
+        ] {
+            let case = format!("{table_id} {header_id} {count} {length}");
+            let b = with_node(table_id, header_id, count, length, &data[..have]);
+            let start = b.len() - have;
+            assert_eq!(
+                resolve(&read_directory(&b).unwrap()).layout,
+                Some(LayoutId::FirstFamily),
+                "{case}"
+            );
+            let shown = |o: &Options| {
+                let pieces = flatten(&render(&b, Audience::Local, o).unwrap());
+                let mut by_byte = vec![None; b.len()];
+                for (at, n, s) in pieces {
+                    for i in 0..n as usize {
+                        let v = match &s {
+                            Shown::Content(c) => Some(c[i]),
+                            _ => None,
+                        };
+                        // each byte is covered once
+                        assert!(by_byte[at as usize + i].replace(v).is_none(), "{case}");
+                    }
+                }
+                by_byte
+            };
+            let (default, revealed) = (shown(&DEFAULT), shown(&REVEAL));
+            for i in 0..have {
+                let declared =
+                    i < whole * len && fields.iter().any(|&(o, w)| (o..o + w).contains(&(i % len)));
+                let want = declared.then_some(b[start + i]);
+                assert_eq!(default[start + i], Some(want), "{case}: byte {i}");
+                assert_eq!(
+                    revealed[start + i],
+                    Some(Some(b[start + i])),
+                    "{case}: byte {i}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_hidden_zone_node_hides_the_count_the_members_and_their_targets() {
+    // a node header with the id of a listed node hides the whole node
+    let hidden = |id: u16| {
+        let mut b = read("dir_tables_basic.sample");
+        let at = node_of(&read_directory(&b).unwrap(), id).position as usize;
+        let word = u16::from_le_bytes([b[at], b[at + 1]]) & !0x7FF | 8;
+        b[at..at + 2].copy_from_slice(&word.to_le_bytes());
+        render(&b, Audience::Local, &DEFAULT).unwrap()["tables"].clone()
+    };
+    let is_marker = rigpack_codec::secrets::is_marker;
+    let t = hidden(36);
+    for z in t["zones"].as_array().unwrap() {
+        assert!(is_marker(&field(z, "member_count")["value"]));
+        assert_eq!(z["marks"], json!(["members_hidden"]));
+        assert_eq!(z["members"], json!([]));
+    }
+    let t = hidden(35);
+    let members = zone(&t, "Zone East")["members"].as_array().unwrap();
+    assert_eq!(members.len(), 2);
+    for m in members {
+        assert!(is_marker(&m["position"]["value"]) && is_marker(&m["kind"]["value"]));
+        assert!(m["position"].get("target").is_none());
+        assert!(m["position"].get("not_resolved").is_none());
+    }
 }
 
 fn shared_text(file: &str, reveal: &Options) -> String {
