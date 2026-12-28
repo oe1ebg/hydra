@@ -1,0 +1,177 @@
+## MODIFIED Requirements
+
+### Requirement: H13.1 Program
+A new workspace member SHALL build the binary `hydra` with the kit's command line layer at the pinned kit commit. `hydra --help` and `hydra --version` SHALL work without a radio, open no USB device and exit with 0. The help SHALL list `radio-info` and `show`. No other new dependency SHALL be added.
+
+Tests: `help_and_version_work_without_a_radio`, `the_binary_is_named_hydra_and_the_kit_crates_share_one_revision`, `the_help_lists_show_and_the_command_takes_one_file_and_the_flag_shared`
+
+#### Scenario: Help and version
+- **WHEN** `hydra --help` and `hydra --version` run
+- **THEN** the help lists radio-info and show, the version prints the name and the version, and both exit with 0
+
+### Requirement: H13.4 Output
+The text output of `radio-info` SHALL have one line each for model, firmware, family and model status. With `--json` the output SHALL be one object with exactly these four members, and firmware null if not known. The result SHALL go to stdout and an error to stderr, but with `--json` an error SHALL be the kit's error object on stdout. It applies to `radio-info` only.
+
+Tests: `radio_info_shows_the_identity_as_four_lines`, `the_json_output_is_one_object_with_four_members`
+
+#### Scenario: Text and JSON
+- **WHEN** a synthetic identity is shown in both modes
+- **THEN** the text has exactly four lines, and the JSON parses as one object with exactly four members
+
+#### Scenario: Error
+- **WHEN** the run fails
+- **THEN** the text mode writes nothing to stdout, and `--json` writes the kit's error object to stdout
+
+### Requirement: H13.5 Exit codes
+`radio-info` SHALL exit with 0 for an identity, also when the family is not known or the status is not verified. A usage error SHALL give 2. A driver error SHALL give the code that the kit's exit table returns for it. This requirement applies to `radio-info` only; H13.17 gives the exit codes of `show`.
+
+Tests: `an_identity_that_is_not_verified_or_has_no_family_exits_with_0`, `the_exit_code_of_a_driver_error_is_the_kits_code_for_it`, `a_failed_run_exits_with_the_kits_code_of_the_error`
+
+#### Scenario: Codes
+- **WHEN** an identity has an unknown family and status, a timeout or a status error ends the run, or the arguments are wrong
+- **THEN** the exit codes are 0, the kit's code for that error, and 2
+
+## ADDED Requirements
+
+### Requirement: H13.7 Command show
+The program SHALL have the read-only subcommand `show` as a kit extension. It SHALL take exactly one path FILE, the flag `--shared` and the kit's global `--json`. It SHALL NOT be offered over MCP. The kit of the product SHALL stay without a pack and its radio list SHALL stay empty.
+
+Tests: `the_help_lists_show_and_the_command_takes_one_file_and_the_flag_shared`, `a_usage_error_is_exit_2_and_has_no_result`, `show_is_not_offered_over_mcp_and_the_kit_stays_empty`
+
+#### Scenario: Usage error
+- **WHEN** `show` gets no path, two paths or an unknown option
+- **THEN** the exit code is 2 and nothing is written to stdout
+
+### Requirement: H13.8 File checks
+`show` SHALL open only a regular file, or a symbolic link to one, of at most 64 MiB (unconfirmed limit). It SHALL check the file type before it opens the file, SHALL read no more than the limit plus one byte, and SHALL let the content decide the kind, not the file name. It SHALL NOT panic on a damaged file.
+
+Tests: `only_a_regular_file_is_opened_and_the_content_decides_the_kind`
+
+#### Scenario: Not a regular file
+- **WHEN** the path is a folder, a named pipe or a missing file
+- **THEN** the run is refused with exit code 1, and the pipe case returns without blocking
+
+Tests of this scenario: `a_symbolic_link_works_and_a_named_pipe_is_refused_without_blocking`
+
+#### Scenario: Too large
+- **WHEN** the file has 64 MiB plus one byte
+- **THEN** the run is refused with the code `file_too_large`
+
+Tests of this scenario: `a_file_over_the_limit_is_refused_and_one_at_the_limit_is_read`
+
+#### Scenario: Damaged files
+- **WHEN** a bare image and both container kinds are cut at many lengths or have single bytes flipped
+- **THEN** each run gives exit code 0 or 1 and no panic, and no hidden pattern shows
+
+Tests of this scenario: `cut_files_and_files_with_a_flipped_byte_give_a_result_or_a_refusal_and_never_a_planted_pattern`
+
+### Requirement: H13.9 One document
+The text and the JSON of `show` SHALL both come from the one document of the pack's render function, with `hide_unknown_content` on and `reveal_hidden` off, plus the file facts. `show` SHALL NOT print from the raw image, and the product SHALL hold no list of nodes, offsets or hidden ranges.
+
+Tests: `the_product_holds_no_node_number_offset_or_range_list`
+
+#### Scenario: Same document
+- **WHEN** one synthetic image is shown as a bare image, in a plain container and in a protected container
+- **THEN** the member codeplug of the JSON is the same, and it equals the render output for the same audience
+
+Tests of this scenario: `a_bare_image_and_both_containers_give_the_same_codeplug`, `the_json_has_the_two_members_and_the_codeplug_is_the_render_document`
+
+### Requirement: H13.10 File facts
+Both output forms SHALL show the file facts: the kind, the file size, the image size, the container version, the names of the findings of H7.7, and the model code, model string and firmware version of H7.9, each marked unconfirmed. The container sections and the extra bytes SHALL show their length only. The display name SHALL NOT be shown.
+
+Tests: `the_file_facts_are_in_both_forms_and_show_no_display_name_or_opaque_bytes`
+
+#### Scenario: Planted bytes
+- **WHEN** a file has a display name, section bytes and extra bytes with known patterns
+- **THEN** no pattern shows in stdout or stderr in any encoding, and the text shows the same facts as the JSON member file
+
+Tests of this scenario: `the_container_sections_and_the_extra_bytes_show_their_length_only`
+
+### Requirement: H13.11 Audience
+The default audience of `show` SHALL be local. The flag `--shared` SHALL select the shared audience, and the text SHALL then state that names, numbers and contacts are left out. The rules of H11.5 SHALL also apply to the text and the file facts.
+
+Tests: `local_is_the_default_and_shared_leaves_names_numbers_and_contacts_out`
+
+#### Scenario: Shared
+- **WHEN** `show --shared` runs on two images that differ only in the content of their records
+- **THEN** stdout and stderr are equal, and they hold no name, number or contact
+
+### Requirement: H13.12 Hidden values stay hidden
+Every range that H11 and H10.10 hide SHALL show the kit's marker in the output of `show`. `show` SHALL have no option that reveals hidden values and SHALL NOT set `reveal_hidden`. The unknown bytes SHALL show place and length only (H11.6).
+
+Tests: `a_hidden_range_and_unknown_bytes_never_show_content_in_any_form`, `a_usage_error_is_exit_2_and_has_no_result`
+
+#### Scenario: Planted patterns
+- **WHEN** patterns sit in each hidden range and in the unknown bytes of the synthetic images
+- **THEN** they show in no output, as text, hex or base64, in text and JSON, with and without `--shared`, and an option such as `--reveal` gives exit code 2
+
+### Requirement: H13.13 Text
+The text SHALL show the file facts, the layout, the findings, each table with the position and the decoded fields of its entries, and one line for each node with its record count, data length and number of unknown and hidden bytes. Marks, unresolved references and the status unconfirmed SHALL be visible. The text SHALL print no hex run: a hex value shows its mark and length.
+
+Tests: `every_table_field_mark_and_reference_of_the_table_images_is_in_the_text`
+
+#### Scenario: Added table
+- **WHEN** the formatter gets a document with one more table and one more field
+- **THEN** the text holds both, because the formatter walks the document
+
+Tests of this scenario: `the_formatter_shows_a_table_and_a_field_that_it_does_not_know`
+
+#### Scenario: No tables
+- **WHEN** an older-family image or an image with an unknown layout is shown
+- **THEN** the text has the line that there are no tables, and the exit code is 0
+
+Tests of this scenario: `a_layout_without_tables_gives_a_line_that_says_so_and_exit_0`
+
+#### Scenario: Node lines
+- **WHEN** an image is shown
+- **THEN** each node line has counts that equal the sums in the document
+
+Tests of this scenario: `each_node_line_has_the_counts_that_the_document_sums_to`
+
+### Requirement: H13.14 Escape
+Each text value from the file SHALL be quoted in the text, and each character that does not print SHALL be escaped, also direction marks and zero-width characters, as the debug escape of the standard library does.
+
+Tests: `text_from_the_file_is_quoted_and_every_character_that_does_not_print_is_escaped`
+
+#### Scenario: Escaped
+- **WHEN** a name holds a direction mark, a zero-width character and a quote, and the model string holds a control character
+- **THEN** none of these shows raw in the text
+
+### Requirement: H13.15 JSON
+With `--json`, `show` SHALL write one JSON object with exactly the two members `file` (the file facts) and `codeplug` (the render document, unchanged).
+
+Tests: `the_json_has_the_two_members_and_the_codeplug_is_the_render_document`
+
+#### Scenario: Members
+- **WHEN** `show --json` runs
+- **THEN** stdout parses as one object with exactly the members file and codeplug
+
+### Requirement: H13.16 Streams and errors
+The result of `show` SHALL go to stdout and an error to stderr. In local output, one line on stderr SHALL say that the result holds names and contacts and that `--shared` makes output for another person. No error SHALL hold content of the file.
+
+Tests: `the_notice_is_one_line_on_stderr_for_a_local_run_and_none_for_shared`
+
+#### Scenario: Refusal
+- **WHEN** a damaged file is shown with `--json`
+- **THEN** stdout holds one object with exactly `code` and `message`, and neither member holds the path or file bytes
+- **AND** the code is the pack's stable reason, or one of `file_not_read`, `not_a_regular_file` and `file_too_large`, and in text mode the path is in the stderr line only
+
+Tests of this scenario: `a_refusal_gives_the_packs_reason_or_a_code_of_the_product_and_no_content`
+
+### Requirement: H13.17 Exit codes of show
+`show` SHALL exit with 0 for a result, also with findings, an unknown layout or no table. It SHALL exit with 1 for a file that is not read or is refused, with no partial result, and with 2 for a usage error. A failed write to stdout SHALL give 1. A closed pipe on stdout SHALL end the command quietly with 0.
+
+Tests: `images_with_findings_an_unknown_layout_or_no_table_exit_0_and_a_failed_write_gives_1_but_a_closed_pipe_0`, `a_refusal_gives_the_packs_reason_or_a_code_of_the_product_and_no_content`
+
+#### Scenario: Writer
+- **WHEN** the output writer fails with a broken pipe, or with another error
+- **THEN** the exit codes are 0 with no error text, and 1
+
+### Requirement: H13.18 Read-only
+`show` SHALL open FILE for reading only. It SHALL create no file, open no device and send no frame (S1, S2, S3). The file I/O SHALL be in the product, and the pack SHALL keep working on byte buffers only (H7.11, H11.7).
+
+Tests: `the_input_and_its_folder_do_not_change`, `the_new_modules_do_no_io`
+
+#### Scenario: No change
+- **WHEN** `show` has run on a file
+- **THEN** the file has the same bytes and its folder has no new entry

@@ -14,9 +14,11 @@ use hydra_pack::secret::{
 
 const REVEAL: Options = Options {
     reveal_hidden: true,
+    hide_unknown_content: false,
 };
 const DEFAULT: Options = Options {
     reveal_hidden: false,
+    hide_unknown_content: false,
 };
 
 fn ranges_of(bytes: &[u8]) -> Vec<Hidden> {
@@ -1026,4 +1028,69 @@ fn the_generator_makes_the_images_of_the_spec() {
     ] {
         assert!(names.iter().any(|n| n == want), "{want}");
     }
+}
+
+const PLACE_ONLY: Options = Options {
+    reveal_hidden: false,
+    hide_unknown_content: true,
+};
+
+/// The positions of an image that a list of pieces covers, with what each shows.
+fn covered(pieces: &[Piece]) -> std::collections::BTreeMap<u64, bool> {
+    let mut m = std::collections::BTreeMap::new();
+    for (offset, len, shown) in pieces {
+        for p in *offset..offset + len {
+            m.insert(p, *shown == Shown::Marker);
+        }
+    }
+    m
+}
+
+#[test]
+fn the_option_that_hides_unknown_content_shows_place_and_length_only_and_keeps_the_marker() {
+    let mut checked = 0;
+    for file in secret_images() {
+        let bytes = read(&file);
+        for audience in [Audience::Local, Audience::Shared] {
+            let default = render(&bytes, audience, &DEFAULT).unwrap();
+            let hidden = render(&bytes, audience, &PLACE_ONLY).unwrap();
+            let before = flatten(&default);
+            let after = flatten(&hidden);
+            // no unknown entry holds content or a zero flag, outside the marker
+            for p in &after {
+                assert!(
+                    matches!(p.2, Shown::Marker | Shown::PlaceOnly)
+                        || before.iter().any(|q| q.2 != Shown::PlaceOnly && q.0 == p.0),
+                    "{file}: {p:?}"
+                );
+                if let Shown::Content(c) = &p.2 {
+                    // a declared field of the header or of a record keeps its hex
+                    assert_eq!(c.len() as u64, p.1, "{file}");
+                }
+            }
+            // the place and the length of every byte stay covered once, and the markers stay where they were
+            let (a, b) = (covered(&before), covered(&after));
+            assert_eq!(
+                before.iter().map(|p| p.1).sum::<u64>(),
+                after.iter().map(|p| p.1).sum::<u64>(),
+                "{file}"
+            );
+            assert_eq!(a, b, "{file}");
+            checked += 1;
+        }
+        // the document of the default options does not change with the new field off
+        assert_eq!(
+            render(&bytes, Audience::Local, &DEFAULT).unwrap(),
+            render(
+                &bytes,
+                Audience::Local,
+                &Options {
+                    reveal_hidden: false,
+                    hide_unknown_content: false
+                }
+            )
+            .unwrap()
+        );
+    }
+    assert!(checked > 40);
 }

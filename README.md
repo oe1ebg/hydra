@@ -28,4 +28,17 @@ After a failed run or Ctrl-C, disconnect the radio or switch it off and on befor
 in the radio and make the next runs fail too. The program sends no frame that ends the connection, so it leaves the
 radio connected after every run, also after a good one.
 
+`hydra show FILE` shows the decoded codeplug of a vendor file or a saved image. It reads the file only: it opens no
+radio, sends no frame and writes nothing. The output is for you by default and holds names and contacts. `--shared`
+makes output for another person, with no names, numbers or contacts. Hidden values stay hidden, and unknown bytes show
+their place and length only. There is no option that shows them.
+
+```sh
+cargo run -p hydra -- show codeplug.rdt            # text: the facts of the file, the layout, the tables, the nodes
+cargo run -p hydra -- --json show codeplug.rdt     # one JSON object with the members file and codeplug
+cargo run -p hydra -- show --shared codeplug.rdt   # text for another person
+```
+
+A file over 64 MiB, a folder and a named pipe are refused with exit code 1.
+
 `hydra --help` lists the commands. A session with a real radio needs the owner's go.
