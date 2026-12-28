@@ -492,6 +492,23 @@ fn the_container_sections_and_the_extra_bytes_show_their_length_only() {
         .any(|x| x == "extra_bytes"));
     let t = text_run(&f, false);
     assert!(t.out.contains("extra bytes: 13 bytes"));
+    // the text has the same facts as the JSON member
+    let fv = &v["file"];
+    for line in [
+        format!("file size: {}", fv["file_size"]),
+        format!("image size: {}", fv["image_size"]),
+        format!("container version: {}", fv["container_version"]),
+        format!("section A: {} bytes", sec_a.len()),
+        format!("section B: {} bytes", sec_b.len()),
+    ] {
+        assert!(t.out.contains(&line), "{line}\n{}", t.out);
+    }
+    let findings_line = t
+        .out
+        .lines()
+        .find(|l| l.trim_start().starts_with("findings:"))
+        .expect("findings line");
+    assert!(findings_line.contains("extra_bytes"), "{findings_line}");
     for r in [&t.out, &go(&["show", &f, "--json"]).out] {
         assert!(!r.contains("EXTRAPLANTED"));
         assert_absent(r, b"EXTRAPLANTED!", "extra bytes");
