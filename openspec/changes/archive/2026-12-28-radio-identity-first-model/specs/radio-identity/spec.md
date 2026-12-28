@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: H5.6 Model text
-The model text SHALL be read from the query_model answer payload as UTF-16LE from offset 8, up to the first zero code unit or the end of the 72 bytes. The form is unconfirmed. A text that is empty, does not decode or is not printable ASCII SHALL end the run with an unexpected-answer error at query_model.
+The model text SHALL be read from the query_model answer payload as UTF-16LE from offset 8, up to the first zero code unit or the end of the 72 bytes. The form (source kinds generator and radio) is unconfirmed. A text that is empty, undecodable or not printable ASCII SHALL end the run with an unexpected-answer error at query_model.
 
 Tests: `a_bad_model_text_ends_the_run_at_query_model_with_an_unexpected_answer`, `a_good_model_text_is_returned_exactly`, `the_text_ends_at_the_first_zero_unit`
 
