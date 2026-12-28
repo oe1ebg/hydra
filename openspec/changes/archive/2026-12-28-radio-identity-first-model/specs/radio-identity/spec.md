@@ -5,10 +5,6 @@ The model text SHALL be read from the query_model answer payload as UTF-16LE fro
 
 Tests: `a_bad_model_text_ends_the_run_at_query_model_with_an_unexpected_answer`, `a_good_model_text_is_returned_exactly`, `the_text_ends_at_the_first_zero_unit`
 
-#### Scenario: Source of the form
-- **WHEN** the source of the form of the model text is asked
-- **THEN** the source kinds are generator and radio, and the form stays unconfirmed because only one radio has shown it
-
 #### Scenario: Bad text
 - **WHEN** the model text is empty, holds an unpaired surrogate, a control character or another character outside printable ASCII
 - **THEN** the run ends with an unexpected-answer error that names query_model and gives no identity

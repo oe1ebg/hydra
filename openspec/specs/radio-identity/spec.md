@@ -81,11 +81,7 @@ Tests: `a_good_run_returns_exactly_the_four_values`, `string_answers_never_give_
 ### Requirement: H5.6 Model text
 The model text SHALL be read from the query_model answer payload as UTF-16LE from offset 8, up to the first zero code unit or the end of the 72 bytes. The form is unconfirmed. A text that is empty, does not decode or is not printable ASCII SHALL end the run with an unexpected-answer error at query_model.
 
-Tests: `a_bad_model_text_ends_the_run_at_query_model_with_an_unexpected_answer`, `a_good_model_text_is_returned_exactly`, `the_text_ends_at_the_first_zero_unit`, `the_model_text_form_has_two_source_kinds_and_stays_unconfirmed`
-
-#### Scenario: Source of the form
-- **WHEN** the source of the form of the model text is asked
-- **THEN** the source kinds are generator and radio, and the form stays unconfirmed because only one radio has shown it
+Tests: `a_bad_model_text_ends_the_run_at_query_model_with_an_unexpected_answer`, `a_good_model_text_is_returned_exactly`, `the_text_ends_at_the_first_zero_unit`
 
 #### Scenario: Bad text
 - **WHEN** the model text is empty, holds an unpaired surrogate, a control character or another character outside printable ASCII
