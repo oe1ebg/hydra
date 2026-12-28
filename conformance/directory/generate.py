@@ -887,10 +887,7 @@ def build():
             lines.append(tables_line(name, lay, hidden, reveal=True))
 
     t = "t1"
-    table_image(
-        "dir_tables_basic.sample",
-        "every declared field at a distinct value; live records out of physical order; stale records with content",
-        table_nodes(
+    t1_nodes = table_nodes(
             t,
             dict(live=[2, 0, 3], recs={0: channel_rec(t, 38, 0, 120, "Simplex 1"),
                                        1: channel_rec(t, 38, 1, 120, "Stale Digital"),
@@ -907,8 +904,11 @@ def build():
                                     2: zone_rec(t, 2, "Stale Zone", 1, 31, 0, 0)}),
             [list_rec(t, 0, 1, 2, 0x1234, 0x0A0B, member_entries([(1, 1), (1, 0)])),
              list_rec(t, 1, 2, 3, 0x2345, 0x0B0C, member_entries([(2, 0), (1, 0), (3, 0)])),
-             list_rec(t, 2, 3, 1, 0x3456, 0x0C0D, member_entries([(1, 0)]))]),
-        seed=100)
+             list_rec(t, 2, 3, 1, 0x3456, 0x0C0D, member_entries([(1, 0)]))])
+    table_image(
+        "dir_tables_basic.sample",
+        "every declared field at a distinct value; live records out of physical order; stale records with content",
+        t1_nodes, seed=100)
 
     t = "t2"
     live_chan = dict(live=[0, 1], recs={0: channel_rec(t, 38, 0, 120, "Digital A"), 1: channel_rec(t, 38, 1, 120, "Digital B")})
@@ -951,10 +951,7 @@ def build():
         seed=102)
 
     t = "t4"
-    table_image(
-        "dir_tables_values.sample",
-        "names that do not decode, a control character, values outside their lists and references that do not resolve",
-        table_nodes(
+    t4_nodes = table_nodes(
             t,
             dict(live=[0, 1], recs={0: put(channel_rec(t, 38, 0, 120, "Bad"), 6, b"\x00\xd8"),
                                     1: put(channel_rec(t, 38, 1, 120, "Tab"), 6, b"\x07\x00"),
@@ -969,21 +966,89 @@ def build():
             [list_rec(t, 0, 1, 4, 1, 2, member_entries([(0, 0), (3, 0), (1, 2), (1, 1)])),
              list_rec(t, 1, 2, 1, 3, 4, member_entries([(2, 1)])),
              list_rec(t, 2, 3, 1, 5, 6, member_entries([(1, 0)])),
-             list_rec(t, 3, 4, 0, 7, 8, member_entries([]))]),
-        seed=103)
+             list_rec(t, 3, 4, 0, 7, 8, member_entries([]))])
+    table_image(
+        "dir_tables_values.sample",
+        "names that do not decode, a control character, values outside their lists and references that do not resolve",
+        t4_nodes, seed=103)
 
     t = "t5"
-    table_image(
-        "dir_tables_hidden.sample",
-        "node 38 is hidden as a whole: its node header id is a listed id",
-        table_nodes(
+    t5_nodes = table_nodes(
             t,
             dict(live=[1, 0], recs={0: channel_rec(t, 38, 0, 120, "Alpha Hidden Net"), 1: channel_rec(t, 38, 1, 120, "Bravo Quiet Link")}),
             dict(live=[0], recs={0: channel_rec(t, 39, 0, 100, "Open Analog")}),
             dict(live=[0], recs={0: contact_rec(t, 0, "Open Contact")}),
             dict(live=[0], recs={0: zone_rec(t, 0, "Mixed Zone", 3, 1, 0, 0)}),
-            [list_rec(t, 0, 1, 3, 1, 2, member_entries([(1, 0), (2, 0), (1, 1)]))], hdr38=115),
-        seed=104, hidden=(38,), reveal_too=True)
+            [list_rec(t, 0, 1, 3, 1, 2, member_entries([(1, 0), (2, 0), (1, 1)]))], hdr38=115)
+    table_image(
+        "dir_tables_hidden.sample",
+        "node 38 is hidden as a whole: its node header id is a listed id",
+        t5_nodes, seed=104, hidden=(38,), reveal_too=True)
+
+    # images for the file command: the file reader accepts the image variant of three modules only, so each image
+    # has two more small modules. Their node ids are not listed.
+    def padded(mods):
+        return mods + [dict(id=2, nodes=[node(0x7A0, 2, 24, rnd="pad")]), dict(id=3, nodes=[node(0x7A1, 1, 24, rnd="pad")])]
+
+    def show_layout(name, layout_name, desc, nodes, seed, **kw):
+        return layout_image(name, layout_name, desc, padded([dict(id=1, nodes=nodes)]), seed=seed, **kw)
+
+    def show_table(name, desc, nodes, seed, hidden=()):
+        img, lay = show_layout(name, "first_family", desc, nodes, seed)
+        lines.append(tables_line(name, lay, hidden))
+
+    show_table("show_tables_basic.sample", "the tables of dir_tables_basic in the variant of three modules",
+               t1_nodes, 110)
+    show_table("show_tables_values.sample", "the tables of dir_tables_values in the variant of three modules",
+               t4_nodes, 111)
+    show_table("show_tables_hidden.sample", "node 38 is hidden as a whole, in the variant of three modules",
+               t5_nodes, 112, hidden=(38,))
+    t = "t6"
+    show_table(
+        "show_tables_escape.sample",
+        "names with a direction mark, a zero-width character, a quote and a control character",
+        table_nodes(
+            t,
+            dict(live=[0, 1], recs={0: channel_rec(t, 38, 0, 120, "Dir\u202eMark\u200bZW\"Q"),
+                                    1: put(channel_rec(t, 38, 1, 120, "Ctl"), 6, b"\x1b\x00")}),
+            dict(live=[0], recs={0: channel_rec(t, 39, 0, 100, "Analog A")}),
+            dict(live=[0], recs={0: contact_rec(t, 0, "Contact A")}),
+            dict(live=[0], recs={0: zone_rec(t, 0, "Zone A", 1, 1, 0, 0)}),
+            [list_rec(t, 0, 1, 1, 10, 20, member_entries([(1, 0)]))]),
+        113)
+    show_layout("show_older.sample", "older_family", "the older family in the variant of three modules",
+                deciding("older_family", "sh1"), 114)
+    show_layout("show_unknown.sample", "not_known", "a deciding node is absent, in the variant of three modules",
+                [n for n in deciding("first_family", "sh2") if n["id"] != 36], 115)
+    show_layout("show_secret_all.sample", "first_family",
+                "every kind of hidden region present, in the variant of three modules",
+                deciding("first_family", "sh3") + listed_nodes("sh3", every), 116)
+
+    # a finding of the directory, in the variant of three modules
+    fmods = fault_modules() + [dict(id=3, nodes=[node(0x40, 2, 6)])]
+    img, lay = build_image(fmods, seed=117)
+    nl = lay["modules"][0]["nodes"][1]
+    put32(img, nl["start"] + 4, 5)
+    img[nl["start"] + 6:nl["start"] + 10] = u32(0x20)
+    add_image("dir_fault_show_finding.sample", img, "k is greater than N, in the variant of three modules", lay,
+              findings=[("live_count_exceeds_records", "1", "33")], nodes_skip=((0, 1),))
+
+    # a known pattern in the unknown bytes of a table record and of another node, and a name at the place of the
+    # display name of the image
+    img, lay = build_image(padded([dict(id=1, nodes=[node(700, 2, 400, rnd="p1")] + deciding("first_family", "p2") +
+                                        listed_nodes("p2", [1, 135, 508]))]), seed=118, rnd_header=True)
+    n700, n38 = lay["modules"][0]["nodes"][0], lay["modules"][0]["nodes"][1]
+    assert n700["nd"]["id"] == 700 and n38["nd"]["id"] == 38
+    assert n700["data"] + 400 <= 0x322 and 0x322 + 32 <= n700["data"] + 800
+    places = [0x20, 0x80, n700["data"] + 8, n38["data"] + 96]
+    for at in places:
+        img[at:at + len(PLANT)] = PLANT
+    img[0x322:0x322 + 32] = name_bytes("Planted Owner")
+    add_image("show_planted.sample", img, "a known pattern in unknown bytes and a name at the display name place", lay)
+    lines.append(layout_line("show_planted.sample", "first_family"))
+    lines.extend(range_lines("show_planted.sample", expected_ranges("first_family", lay, len(img))))
+    lines.append({"file": "show_planted.sample", "type": "planted", "pattern": PLANT.hex(),
+                  "positions": ",".join(str(p) for p in places)})
 
     return files, lines
 

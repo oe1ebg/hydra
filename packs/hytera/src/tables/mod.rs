@@ -358,9 +358,14 @@ fn member_json(dir: &Directory<'_>, list: &[u8], lbase: u64, i: usize, hide: &Hi
     json!({"number": i, "entry_offset": off, "position": pos, "kind": kind, "marks": marks})
 }
 
+/// Whether the pack decodes tables for a layout.
+pub fn has_tables(layout: LayoutId) -> bool {
+    layout == LayoutId::FirstFamily
+}
+
 /// The tables of a first-family image. None for every other layout.
 pub fn build(dir: &Directory<'_>, layout: Option<LayoutId>, hide: &Hide<'_>) -> Option<Value> {
-    if layout != Some(LayoutId::FirstFamily) {
+    if !layout.is_some_and(has_tables) {
         return None;
     }
     let spec = |node| field_specs(layout, node);

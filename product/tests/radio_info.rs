@@ -187,6 +187,7 @@ fn help_and_version_work_without_a_radio() {
     let help = go(&PRODUCT, &["--help"]);
     assert_eq!(help.code, 0);
     assert!(help.out.contains("radio-info"), "{}", help.out);
+    assert!(help.out.contains("show"), "{}", help.out);
     let version = go(&PRODUCT, &["--version"]);
     assert_eq!(version.code, 0);
     assert!(version.out.starts_with("hydra "), "{}", version.out);

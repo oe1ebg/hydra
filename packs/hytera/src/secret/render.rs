@@ -40,6 +40,9 @@ impl Audience {
 pub struct Options {
     /// Show the hidden ranges in local output. Off by default. Shared output ignores it.
     pub reveal_hidden: bool,
+    /// Show each unknown-bytes entry outside the hidden ranges by place and length only, also in local output: no
+    /// content and no zero flag. Off by default. Hidden ranges keep the marker.
+    pub hide_unknown_content: bool,
 }
 
 /// The fields of the image header that the pack knows apart from the hidden range: the start of the directory header
@@ -73,12 +76,33 @@ const HEADER_FIELDS: &[FieldDecl] = &[
     },
 ];
 
+/// The header fields whose bytes are text: with `hide_unknown_content` on they show their text up to the first zero
+/// byte and the count of the bytes after it, never the bytes.
+const HEADER_TEXT_FIELDS: &[&str] = &["model_code", "model_string", "firmware_version"];
+
+/// The text of a header value up to its first zero byte, and the count of the bytes after that zero byte. The text is
+/// none when that part is not ASCII. A value with no zero byte has no rest.
+pub fn header_text(raw: &[u8]) -> (Option<String>, usize) {
+    let end = raw.iter().position(|b| *b == 0).unwrap_or(raw.len());
+    let text = raw[..end]
+        .is_ascii()
+        .then(|| String::from_utf8_lossy(&raw[..end]).into_owned());
+    let rest = if end < raw.len() {
+        raw.len() - end - 1
+    } else {
+        0
+    };
+    (text, rest)
+}
+
 /// A zero run of at least this length is a zero piece of the unknown bytes.
 const MIN_ZERO: usize = 8;
 
 struct Cx {
     audience: Audience,
     show_hidden: bool,
+    /// Unknown bytes show place and length only, also for the local audience.
+    place_only: bool,
     /// The hidden ranges as sorted, merged (start, end) pairs in the image.
     ranges: Vec<(u64, u64)>,
 }
@@ -117,13 +141,15 @@ impl Cx {
 
     fn visible(&self, name: &str, buf: &[u8], a: usize, b: usize, out: &mut Vec<Value>) {
         match self.audience {
-            Audience::Local => {
+            Audience::Local if !self.place_only => {
                 for (o, l, zero) in segment(buf, a, b, MIN_ZERO) {
                     out.push(unknown_entry(name, o, &buf[o..o + l], zero));
                 }
             }
             // a region with no declared meaning: its place and length only
-            Audience::Shared => out.push(json!({"name": name, "offset": a, "length": b - a})),
+            Audience::Local | Audience::Shared => {
+                out.push(json!({"name": name, "offset": a, "length": b - a}));
+            }
         }
     }
 
@@ -150,6 +176,16 @@ impl Cx {
                 let start = base.saturating_add(f.offset as u64);
                 let secret = self.overlaps(start, start.saturating_add(f.len as u64));
                 let hidden = secret && !self.show_hidden;
+                if self.place_only && spec.is_none() && HEADER_TEXT_FIELDS.contains(&f.name) {
+                    if hidden {
+                        m.insert("hex".into(), marker());
+                    } else {
+                        let (text, rest) = header_text(v);
+                        m.insert("text".into(), text.map_or(Value::Null, Value::from));
+                        m.insert("rest_length".into(), rest.into());
+                    }
+                    return Value::Object(m);
+                }
                 let shown = if hidden { marker() } else { hex(v).into() };
                 m.insert("hex".into(), shown);
                 if let Some(s) = spec {
@@ -203,6 +239,7 @@ pub fn render_buffer(
     let cx = Cx {
         audience,
         show_hidden: audience == Audience::Local && options.reveal_hidden,
+        place_only: options.hide_unknown_content,
         ranges: merge(hidden),
     };
     cx.record(name, fields, &[], buf, base)
@@ -260,6 +297,7 @@ pub fn render(
     let cx = Cx {
         audience,
         show_hidden,
+        place_only: options.hide_unknown_content,
         ranges: merge_pairs(all),
     };
 

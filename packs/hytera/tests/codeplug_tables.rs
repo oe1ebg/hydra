@@ -16,9 +16,11 @@ use serde_json::{json, Value};
 
 const REVEAL: Options = Options {
     reveal_hidden: true,
+    hide_unknown_content: false,
 };
 const DEFAULT: Options = Options {
     reveal_hidden: false,
+    hide_unknown_content: false,
 };
 
 const TABLE_IMAGES: [&str; 5] = [
