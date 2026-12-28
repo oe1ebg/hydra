@@ -53,6 +53,13 @@ fn plan() -> Vec<Request> {
     plan
 }
 
+/// The source kinds of the model text form. One radio has shown it, so the form stays unconfirmed.
+#[cfg(test)]
+pub(crate) const MODEL_TEXT_SOURCE_KINDS: [&str; 2] = ["generator", "radio"];
+/// The status of the form of the model text.
+#[cfg(test)]
+pub(crate) const MODEL_TEXT_FORM_STATUS: &str = "unconfirmed";
+
 /// The model text of a `query_model` answer payload: UTF-16LE from offset 8, up to the first zero code unit or the end
 /// of the 72 bytes. `None` for a payload that has the wrong size, a text that does not decode, an empty text or a text
 /// that is not printable ASCII. The form is the synthetic generator's, not confirmed on a radio: with another form, the
@@ -236,6 +243,12 @@ mod tests {
 
     fn units(text: &str) -> Vec<u16> {
         text.encode_utf16().collect()
+    }
+
+    #[test]
+    fn the_model_text_form_has_two_source_kinds_and_stays_unconfirmed() {
+        assert_eq!(MODEL_TEXT_SOURCE_KINDS, ["generator", "radio"]);
+        assert_eq!(MODEL_TEXT_FORM_STATUS, "unconfirmed");
     }
 
     #[test]
