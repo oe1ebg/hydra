@@ -2,9 +2,11 @@
 //! the Hytera pack, `radio-info`.
 //!
 //! The product has no radio of its own in the kit's sense (`radios` is empty), so every built-in radio command refuses
-//! before it opens a device. Its kit holds no file format, so no built-in file command can show an image. `radio-info`
-//! is a kit extension: it runs the pack's identify function with the pack's opener, and shows the model, the firmware,
-//! the family and the model status. It is not offered over MCP.
+//! before it opens a device. Its kit holds no file format, so no built-in file command decodes an image. One kit gap
+//! stays open: the error of `capture export` quotes a part of a file that is not a capture (`product-cli` H13.3).
+//!
+//! `radio-info` is a kit extension: it runs the pack's identify function with the pack's opener, and shows the model,
+//! the firmware, the family and the model status. It is not offered over MCP.
 
 use rigpack_cli::{Call, CommandSpec, Extension, Product};
 use rigpack_codec::Kit;
@@ -115,3 +117,28 @@ pub static PRODUCT: Product = Product {
     extensions: &[&RADIO_INFO],
     radios: &[],
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_run_exits_with_the_kits_code_of_the_error() {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut call = Call {
+            kit: &KIT,
+            json: false,
+            values: &Default::default(),
+            out: &mut out,
+            err: &mut err,
+        };
+        // Not an identify error, but one that the kit does not give the code 1.
+        let refusal = DriverError::ImageSizePlan {
+            model: "SYN-1".to_string(),
+            image: 1,
+            plan: 2,
+        };
+        assert_eq!(failed(&mut call, &refusal), 4);
+        assert_eq!(failed(&mut call, &DriverError::ImageUnknown), 1);
+    }
+}

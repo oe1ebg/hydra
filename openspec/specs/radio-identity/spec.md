@@ -55,7 +55,7 @@ Tests: `no_public_item_names_the_driver_pack_or_the_gate_type`, `the_proto_modul
 ### Requirement: H5.4 No other operation
 The read, prepared-read and write machines of the DriverPack SHALL return a pack error and SHALL send nothing. The model access of every model text SHALL report read and write as not allowed.
 
-Tests: `the_read_prepared_read_and_write_machines_are_a_pack_error`, `every_model_reports_read_and_write_as_not_allowed`
+Tests: `the_read_machines_are_a_pack_error`, `the_write_machine_is_a_pack_error`, `no_model_has_the_read_or_the_write_allowance`, `a_verified_model_has_neither_allowance`
 
 #### Scenario: Other machines
 - **WHEN** the DriverPack is asked for a read, prepared-read or write machine

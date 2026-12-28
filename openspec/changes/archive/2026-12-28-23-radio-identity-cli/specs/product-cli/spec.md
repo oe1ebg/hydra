@@ -2,7 +2,8 @@
 
 The program `hydra`, built from the kit's command line layer. It has one read-only radio command, `radio-info`, that
 shows the identity of the connected radio. The product has no radio of its own in the kit's sense and an empty kit,
-so no built-in radio or file command reaches a device or an image. Private identity values never reach the output
+so no built-in radio command reaches a device and no built-in file command decodes an image. One kit gap stays open:
+an error of `capture export` can show a part of an image (H13.3). Private identity values never reach the output
 (capabilities `radio-identity` and `secret-data`).
 
 ## ADDED Requirements
@@ -30,13 +31,17 @@ Tests: `radio_info_takes_no_argument_and_a_usage_error_is_exit_2`, `radio_info_i
 - **THEN** it does not contain radio-info
 
 ### Requirement: H13.3 No built-in radio access
-The product's radio list SHALL be empty, so every built-in radio command (identify, read, write, restore and the rest) SHALL refuse before it opens a device. The product's kit SHALL hold no file format, so no built-in file command can show an image without the rules of secret-data.
+The product's radio list SHALL be empty, so every built-in radio command (identify, read, write, restore and the rest) SHALL refuse before it opens a device. The product's kit SHALL hold no file format, so no built-in file command decodes an image. One kit gap breaks the rules of secret-data: the scenario "Kit gap in capture export".
 
-Tests: `the_built_in_radio_commands_refuse_before_they_open_a_device`, `the_kit_holds_no_pack_so_no_file_command_can_show_an_image`
+Tests: `the_built_in_radio_commands_refuse_before_they_open_a_device`, `the_kit_holds_no_pack_so_no_file_command_decodes_an_image`
 
 #### Scenario: Built-in commands
 - **WHEN** the built-in identify, read, write or restore runs
 - **THEN** it gives a refusal and the fake opener records no open call
+
+#### Scenario: Kit gap in capture export
+- **WHEN** the built-in `capture export`, or its MCP tool, gets a file that is not a capture, for example an image
+- **THEN** the kit's error text quotes a part of the file, which can hold private values; the product cannot replace or switch off a built-in command, so this is reported and not worked around
 
 ### Requirement: H13.4 Output
 Text output SHALL have one line each for model, firmware, family and model status. With `--json` the output SHALL be one object with exactly these four members, and firmware null if not known. The result SHALL go to stdout and an error to stderr, but with `--json` an error SHALL be the kit's error object on stdout.
@@ -54,7 +59,7 @@ Tests: `radio_info_shows_the_identity_as_four_lines`, `the_json_output_is_one_ob
 ### Requirement: H13.5 Exit codes
 `radio-info` SHALL exit with 0 for an identity, also when the family is not known or the status is not verified. A usage error SHALL give 2. A driver error SHALL give the code that the kit's exit table returns for it.
 
-Tests: `an_identity_that_is_not_verified_or_has_no_family_exits_with_0`, `the_exit_code_of_a_driver_error_is_the_kits_code_for_it`
+Tests: `an_identity_that_is_not_verified_or_has_no_family_exits_with_0`, `the_exit_code_of_a_driver_error_is_the_kits_code_for_it`, `a_failed_run_exits_with_the_kits_code_of_the_error`
 
 #### Scenario: Codes
 - **WHEN** an identity has an unknown family and status, a timeout or a status error ends the run, or the arguments are wrong

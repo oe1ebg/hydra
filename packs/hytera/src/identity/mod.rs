@@ -226,7 +226,8 @@ mod tests {
 
     #[test]
     fn the_declared_patterns_are_confirmed_radio_patterns() {
-        assert_eq!(FAMILY_PATTERNS.len(), 2);
+        let prefixes: Vec<&str> = FAMILY_PATTERNS.iter().map(|p| p.prefix).collect();
+        assert_eq!(prefixes, ["HP785-", "HM785-"]);
         for p in FAMILY_PATTERNS {
             assert_eq!(p.confidence, Confidence::Confirmed);
             assert_eq!(p.source, "radio");

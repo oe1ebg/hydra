@@ -541,7 +541,7 @@ fn the_built_in_radio_commands_refuse_before_they_open_a_device() {
 
 // REQ-15
 #[test]
-fn the_kit_holds_no_pack_so_no_file_command_can_show_an_image() {
+fn the_kit_holds_no_pack_so_no_file_command_decodes_an_image() {
     assert!(KIT.packs().is_empty());
     assert!(PRODUCT.radios.is_empty());
     let result = go(&PRODUCT, &["detect", "no-such-file"]);

@@ -162,6 +162,14 @@ fn every_failure_ends_the_run_at_its_step_with_no_identity_and_no_later_frame() 
                 .expect_err(&format!("{name} with {mode:?} must fail"));
             let text = error.to_string();
             assert!(text.contains(name), "{name} {mode:?}: {text}");
+            let reason = match mode {
+                Fail::OuterChecksum | Fail::InnerChecksum => Some("checksum in step"),
+                Fail::Status(_) | Fail::NotSupported => Some("nak in step"),
+                _ => None,
+            };
+            if let Some(reason) = reason {
+                assert!(text.contains(reason), "{name} {mode:?}: {text}");
+            }
             assert_eq!(run.outs.len(), sent, "{name} {mode:?}: frames sent");
             assert_eq!(run.outs, good_frames()[..sent].to_vec(), "{name} {mode:?}");
             // each frame at most once

@@ -159,8 +159,15 @@ mod tests {
 
     #[test]
     fn the_write_machine_is_a_pack_error() {
-        // The kit's `ApprovedImage` has no public constructor, so `write_machine` cannot be called here. Its whole
-        // body is `Err(not_in_this_change("write"))`, and this checks that error.
+        // The kit's `ApprovedImage` has no public constructor, so `write_machine` cannot be called here. This checks
+        // its body in the source, and the error that the body gives.
+        let source = include_str!("driver.rs");
+        let body = source
+            .split_once("fn write_machine(")
+            .and_then(|(_, rest)| rest.split_once('{'))
+            .and_then(|(_, rest)| rest.split_once('}'))
+            .map(|(body, _)| body.trim());
+        assert_eq!(body, Some(r#"Err(not_in_this_change("write"))"#));
         assert!(matches!(
             not_in_this_change("write"),
             ProtoError::Spec { step, .. } if step == "write"

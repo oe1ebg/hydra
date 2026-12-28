@@ -37,7 +37,10 @@ and the identity queries. The owner's approval settled the points below.
    capture and wire-log options would store private values. So the command is `radio-info` until the kit's identify
    can show both and can mask private answers.
 10. **No radio in the product.** `Product.radios` is empty, so each built-in radio command refuses before it opens a
-    device. The kit of the product has no pack, so no built-in file command can show an image.
+    device. The kit of the product has no pack, so no built-in file command decodes an image. One kit gap stays open:
+    `capture export` does not use the packs, and its error text quotes a part of a file that is not a capture. Such a
+    file can be an image. A kit extension cannot replace or switch off a built-in command, so the fix belongs to the
+    kit. Reported, not worked around.
 11. **Kit gaps for identify.** See the delta of `read-gate` H4.7. No enter frame is sent, so the gaps of the enter
     step cannot occur. The checks at open refuse stale bytes. The pack's assembler refuses extra bytes. The error
     names the step and the kit's reason and shows no status number. Every gap stays open for the codeplug read.

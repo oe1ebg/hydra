@@ -19,6 +19,8 @@ const PAYLOAD_LEN: usize = 72;
 /// One request of the run and the step it belongs to.
 struct Request {
     step: Step,
+    /// The index of a string query. A failure names it, because the three string queries have the same step name.
+    index: Option<u8>,
     frame: Vec<u8>,
 }
 
@@ -26,20 +28,24 @@ fn plan() -> Vec<Request> {
     let mut plan = vec![
         Request {
             step: Step::Connect,
+            index: None,
             frame: connect_request(),
         },
         Request {
             step: Step::QueryBlock,
+            index: None,
             frame: data_request(0x0205, &[0]),
         },
         Request {
             step: Step::QueryModel,
+            index: None,
             frame: data_request(0x0203, &[0]),
         },
     ];
     for index in [0u8, 4, 9] {
         plan.push(Request {
             step: Step::QueryString,
+            index: Some(index),
             frame: data_request(0x0201, &[index]),
         });
     }
@@ -132,7 +138,7 @@ impl IdentifyMachine {
             reason,
             step: self.step().name().to_string(),
             address: None,
-            key: None,
+            key: self.plan[self.at].index.map(|i| format!("index {i:02}")),
         })]
     }
 
@@ -295,10 +301,8 @@ mod tests {
         p
     }
 
-    #[test]
-    fn a_good_run_gives_an_identity_of_size_0_with_an_empty_firmware() {
-        let mut m = IdentifyMachine::new();
-        let mut actions = m.start(0);
+    /// The answers of a good radio, in the order of the run.
+    fn good_answers() -> Vec<Vec<u8>> {
         let model = payload_with(&units("SYN-1"));
         let mut answers = vec![connect_answer()];
         answers.push(answer(0x0205, &[0; 40], 1));
@@ -308,7 +312,38 @@ mod tests {
             p[4] = index;
             answers.push(answer(0x0201, &p, 3 + n as u16));
         }
-        for frame in answers {
+        answers
+    }
+
+    #[test]
+    fn a_failure_at_a_string_query_names_its_index() {
+        let expected = [
+            ("connect", None),
+            ("query_block", None),
+            ("query_model", None),
+            ("query_string", Some("index 00")),
+            ("query_string", Some("index 04")),
+            ("query_string", Some("index 09")),
+        ];
+        for (n, (step, key)) in expected.into_iter().enumerate() {
+            let mut m = IdentifyMachine::new();
+            m.start(0);
+            for frame in &good_answers()[..n] {
+                m.feed(frame, 0);
+            }
+            let failed = m.tick(STEP_TIMEOUT_MS);
+            assert!(
+                matches!(&failed[0], Action::Failed(f) if f.step == step && f.key.as_deref() == key),
+                "{failed:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_good_run_gives_an_identity_of_size_0_with_an_empty_firmware() {
+        let mut m = IdentifyMachine::new();
+        let mut actions = m.start(0);
+        for frame in good_answers() {
             assert!(matches!(actions[0], Action::Send(_)), "{actions:?}");
             actions = m.feed(&frame, 1);
         }

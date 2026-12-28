@@ -24,4 +24,8 @@ cargo run -p hydra -- radio-info          # four text lines
 cargo run -p hydra -- --json radio-info   # one JSON object
 ```
 
+After a failed run or Ctrl-C, disconnect the radio or switch it off and on before the next run. An old answer can stay
+in the radio and make the next runs fail too. The program sends no frame that ends the connection, so it leaves the
+radio connected after every run, also after a good one.
+
 `hydra --help` lists the commands. A session with a real radio needs the owner's go.
