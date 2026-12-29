@@ -1,7 +1,7 @@
 {
  "schema_version": "1.0.0",
  "spec_version": "0.1.0",
- "date": "2026-12-28",
+ "date": "2026-12-29",
  "radios": [
   "hytera-first-family",
   "hytera-second-platform"
@@ -9,7 +9,7 @@
  "models": [
   {
    "code": "HP785-000G0000-MB00DC-Uv-0-G",
-   "verified": false
+   "verified": true
   }
  ]
 }

@@ -277,6 +277,20 @@ mod tests {
     }
 
     #[test]
+    fn the_verified_model_of_the_pack_has_the_read_allowance_and_no_write_allowance() {
+        const LISTED: &str = "HP785-000G0000-MB00DC-Uv-0-G";
+        // The pack's own declaration, through the hook that the kit's driver calls.
+        let access = HyteraGate::model_access(LISTED);
+        assert_eq!(access.status, ModelStatus::Verified);
+        assert!(access.read);
+        assert!(!access.write);
+        // The same result from the pack's spec directly.
+        let direct = access_for(crate::spec(), LISTED);
+        assert_eq!(direct.status, ModelStatus::Verified);
+        assert!(direct.read && !direct.write);
+    }
+
+    #[test]
     fn the_write_machine_is_a_pack_error() {
         // The kit's `ApprovedImage` has no public constructor, so `write_machine` cannot be called here. This checks
         // its body in the source, and the error that the body gives.
