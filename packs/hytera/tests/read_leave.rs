@@ -19,7 +19,7 @@ fn the_placeholders_are_gone_and_the_declaration_loads() {
     assert!(!value["framings"].as_array().unwrap().is_empty());
     assert!(!value["steps"].as_array().unwrap().is_empty());
     assert!(!value["sequences"].as_array().unwrap().is_empty());
-    assert_eq!(value["schema_version"], "1.1.0");
+    assert_eq!(value["schema_version"], "1.3.0");
 }
 
 // REQ-8
@@ -49,6 +49,16 @@ fn each_step_has_its_timeout() {
     for group in ["connect", "identity", "enter", "prepare", "block", "leave"] {
         assert!(seen.contains(group), "no step for {group}");
     }
+}
+
+// REQ-6
+#[test]
+fn the_declaration_has_the_connect_step_and_the_discard_window() {
+    let value = spec().dictionary("protocol.json").unwrap();
+    let read = &value["prepared_read"];
+    assert_eq!(read["connect_step"], "connect");
+    assert_eq!(read["discard_ms"], 50);
+    assert!(!value["usb"]["reset_on_start"].as_bool().unwrap_or(false));
 }
 
 // REQ-8
@@ -134,6 +144,16 @@ impl PreparedHooks for Hooks {
         let payload = self.0.borrow_mut().check(frame).map_err(kit_error)?;
         Ok(payload[13..].to_vec())
     }
+    fn connect_frame(&self) -> Option<Vec<u8>> {
+        Some(proto::connect_request())
+    }
+    fn connect_answer(&self, frame: &[u8]) -> Result<(), KitError> {
+        self.0
+            .borrow_mut()
+            .check(frame)
+            .map(|_| ())
+            .map_err(kit_error)
+    }
     fn enter_frame(&self) -> Option<Vec<u8>> {
         Some(proto::data_request(0x01C5, &[0; 17]))
     }
@@ -167,6 +187,7 @@ fn machine() -> (PreparedRead<Hooks>, Checker) {
 
 fn step_of(request: &[u8]) -> Step {
     match opcode_of(request) {
+        0xFE => Step::Connect,
         0x01C5 => Step::Enter,
         0x01D3 => Step::Prepare,
         0x01C7 => Step::Block,

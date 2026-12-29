@@ -179,6 +179,8 @@ pub struct FakeRadio {
     pub string_units: Vec<u16>,
     /// Put the planted markers into every private value of the identity answers.
     pub plant: bool,
+    /// The image size that the prepare answer announces.
+    pub image_size: u32,
     blocks_failed: u8,
 }
 
@@ -233,6 +235,15 @@ impl FakeRadio {
         radio
     }
 
+    /// A good radio that answers the model query with `text` and serves `stream`. The prepare answer announces the
+    /// stream length and the unpacked size of the stream header.
+    pub fn with_stream(text: &str, stream: Vec<u8>) -> Self {
+        let mut radio = Self::with_model(text);
+        radio.image_size = u32::from_le_bytes([stream[5], stream[6], stream[7], stream[8]]);
+        radio.stream = stream;
+        radio
+    }
+
     /// A good radio whose private values hold the planted markers.
     pub fn planted() -> Self {
         let mut radio = Self::good();
@@ -252,6 +263,7 @@ impl FakeRadio {
             model_units: MODEL.encode_utf16().collect(),
             string_units: vec![],
             plant: false,
+            image_size: 4_500_000,
             blocks_failed: 0,
         }
     }
@@ -289,8 +301,8 @@ impl FakeRadio {
             0x01C5 => [vec![0, 0], 185u16.to_le_bytes().to_vec(), vec![5; 185]].concat(),
             0x01D3 => [
                 vec![0, 0],
-                STREAM_LENGTH.to_le_bytes().to_vec(),
-                4_500_000u32.to_le_bytes().to_vec(),
+                (self.stream.len() as u32).to_le_bytes().to_vec(),
+                self.image_size.to_le_bytes().to_vec(),
             ]
             .concat(),
             0x01C7 => {

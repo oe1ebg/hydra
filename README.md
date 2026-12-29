@@ -16,7 +16,7 @@ Licence: MIT, see `LICENSE`.
 
 `hydra radio-info` reads the identity of the connected radio and shows four values: the model, the firmware, the
 family and the model status. It sends six read-only identity frames through the kit's gate, enters no read mode and
-writes nothing. The firmware is "not known" and one model is listed as "unverified" and every other model is "unknown". No model has a read or write allowance yet.
+writes nothing. The firmware is "not known" and one model is listed as "unverified" and every other model is "unknown". No model has a write allowance.
 Connect one radio, then run:
 
 ```sh
@@ -27,6 +27,16 @@ cargo run -p hydra -- --json radio-info   # one JSON object
 After a failed run or Ctrl-C, disconnect the radio or switch it off and on before the next run. An old answer can stay
 in the radio and make the next runs fail too. The program sends no frame that ends the connection, so it leaves the
 radio connected after every run, also after a good one.
+
+`hydra radio-read OUT` reads the codeplug of a connected radio of the first family and writes the bare image to the new
+file OUT. It never overwrites a file. A model that is unverified or unknown is read only with `--allow-untested-model`.
+The packed stream is kept only with `--keep-packed`. The image and the stream can hold passwords, keys and the serial
+number: keep them private. Ctrl-C waits for the radio, then ends the run. The command sends the ten read-only frames of
+the read allowlist and writes nothing to the radio. It needs the owner's go in each session with a real radio.
+
+```sh
+cargo run -p hydra -- radio-read codeplug.img --allow-untested-model
+```
 
 `hydra show FILE` shows the decoded codeplug of a vendor file or a saved image. It reads the file only: it opens no
 radio, sends no frame and writes nothing. The output is for you by default and holds names and contacts. `--shared`

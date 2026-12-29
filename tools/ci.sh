@@ -26,7 +26,7 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/hydra-conformance.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 python3 -B conformance/generate.py "$scratch"
 # The folder of the image-directory files has its own generator and its own comparison below.
-diff -r -x generate.py -x __pycache__ -x directory -x frames "$scratch" conformance
+diff -r -x generate.py -x __pycache__ -x directory -x frames -x stream "$scratch" conformance
 
 step "conformance files (image directory)"
 python3 -B conformance/directory/generate.py "$scratch/directory"
@@ -35,6 +35,10 @@ diff -r -x generate.py -x __pycache__ "$scratch/directory" conformance/directory
 step "conformance files (frame transcripts)"
 python3 -B conformance/frames/generate.py "$scratch/frames"
 diff -r -x generate.py -x __pycache__ "$scratch/frames" conformance/frames
+
+step "conformance files (packed streams)"
+python3 -B conformance/stream/generate.py "$scratch/stream"
+diff -r -x generate.py -x __pycache__ "$scratch/stream" conformance/stream
 
 step "rust"
 cargo fmt --all -- --check

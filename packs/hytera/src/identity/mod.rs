@@ -191,7 +191,7 @@ pub fn identify(
     opener: &mut dyn PacketOpener,
     clock: &mut dyn Clock,
 ) -> Result<RadioIdentity, DriverError> {
-    crate::proto::run_identify(opener, clock).map(|identity| describe(&identity))
+    crate::proto::run_identify_with(opener, clock, None).map(|identity| describe(&identity))
 }
 
 #[cfg(test)]

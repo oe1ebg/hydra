@@ -40,11 +40,11 @@ Tests: `every_failure_ends_the_run_at_its_step_with_no_identity_and_no_later_fra
 - **THEN** the run ends with an error and gives no identity
 
 ### Requirement: H5.3 Kit driver
-The pack SHALL implement the kit's DriverPack on its private gate type and supply the identify machine, which only turns events into actions. The kit's driver SHALL run the session, the gate and the transport. The pack SHALL expose one public identify function. The DriverPack type SHALL NOT be public.
+The pack SHALL implement the kit's DriverPack on its private gate type and supply the identify machine and the prepared read machine. The kit's driver SHALL run the session, the gate and the transport. The pack SHALL expose one public identify function and one public read function, and no public DriverPack type.
 
-Tests: `no_public_item_names_the_driver_pack_or_the_gate_type`, `the_proto_module_has_no_session_loop_of_its_own`, `a_good_run_gives_an_identity_of_size_0_with_an_empty_firmware`
+Tests: `no_public_item_names_the_driver_pack_or_the_gate_type`, `the_proto_module_has_no_session_loop_of_its_own`
 
-#### Scenario: One public function
+#### Scenario: Public functions
 - **WHEN** the public items of the pack are read
 - **THEN** none of them names the DriverPack type or the gate type, and the identify function runs against the fake USB
 
@@ -53,17 +53,17 @@ Tests: `no_public_item_names_the_driver_pack_or_the_gate_type`, `the_proto_modul
 - **THEN** it holds no own transfer, sleep, clock read, opener or environment access
 
 ### Requirement: H5.4 No other operation
-The read, prepared-read and write machines of the DriverPack SHALL return a pack error and SHALL send nothing. The model access of every model text SHALL report read and write as not allowed.
+The plain read machine and the write machine SHALL return a pack error and send nothing. The model access SHALL report read as allowed exactly for first-family model texts and write as not allowed for every model.
 
-Tests: `the_read_machines_are_a_pack_error`, `the_write_machine_is_a_pack_error`, `no_model_has_the_read_or_the_write_allowance`, `a_verified_model_has_neither_allowance`
+Tests: `the_plain_read_machine_is_a_pack_error_and_the_prepared_one_is_built`, `the_write_machine_is_a_pack_error`, `only_a_first_family_text_has_the_read_allowance_and_no_model_the_write_allowance`, `a_verified_model_has_no_write_allowance`
 
 #### Scenario: Other machines
-- **WHEN** the DriverPack is asked for a read, prepared-read or write machine
+- **WHEN** the DriverPack is asked for the plain read or the write machine
 - **THEN** it returns a pack error
 
 #### Scenario: Model access
 - **WHEN** the model access of a verified, an unverified or an unlisted model is asked
-- **THEN** read is not allowed and write is not allowed
+- **THEN** write is not allowed, and read is allowed only for a model text of the first family
 
 ### Requirement: H5.5 Result
 The result SHALL hold only the model text, the firmware text or not known, the family and the model status. The machine SHALL give the kit's identity with size 0 and an empty firmware text, which means not known. The firmware SHALL always be not known in this change.

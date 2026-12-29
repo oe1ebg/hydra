@@ -15,8 +15,10 @@ pub mod identity;
 pub mod image;
 pub mod layout;
 pub mod proto;
+pub mod read;
 pub mod secret;
 pub mod tables;
+pub mod unpack;
 
 use std::sync::OnceLock;
 
