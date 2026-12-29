@@ -126,26 +126,73 @@ fn unknown_pieces(list: &serde_json::Value, base: u64, out: &mut Vec<Piece>) {
     }
 }
 
+fn from_hex(h: &str) -> Vec<u8> {
+    (0..h.len() / 2)
+        .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
+}
+
+/// What a text member of a field or an unknown-bits entry shows: the marker, content or nothing.
+fn shown_of(v: Option<&serde_json::Value>) -> Shown {
+    match v {
+        Some(v) if rigpack_codec::secrets::is_marker(v) => Shown::Marker,
+        Some(v) => Shown::Content(from_hex(v.as_str().unwrap())),
+        None => Shown::PlaceOnly,
+    }
+}
+
+/// A byte that several parts of a record share (a field of some bits, the unknown bits of the byte): the marker wins,
+/// then place only, and shown parts are put together with a bitwise or.
+fn merge_byte(into: &mut std::collections::BTreeMap<u64, Shown>, at: u64, part: Shown) {
+    use Shown::*;
+    let old = into.remove(&at);
+    let new = match (old, part) {
+        (None, p) => p,
+        (Some(Marker), _) | (_, Marker) => Marker,
+        (Some(PlaceOnly), _) | (_, PlaceOnly) => PlaceOnly,
+        (Some(Content(a)), Content(b)) => Content(vec![a[0] | b[0]]),
+    };
+    into.insert(at, new);
+}
+
 fn buffer_pieces(v: &serde_json::Value, base: u64, out: &mut Vec<Piece>) {
+    let mut shared = std::collections::BTreeMap::new();
     for f in v["fields"].as_array().unwrap() {
         let offset = base + f["offset"].as_u64().unwrap();
         let len = f["length"].as_u64().unwrap();
         if f.get("absent").is_some() {
             continue;
         }
-        if rigpack_codec::secrets::is_marker(&f["hex"]) {
-            out.push((offset, len, Shown::Marker));
-        } else if f.get("hex").is_none() {
-            // a declared field of a record in shared output: its place and length only
-            out.push((offset, len, Shown::PlaceOnly));
+        let shown = shown_of(f.get("hex"));
+        // a phone number has its length byte and its counted digits in `hex`, and the other digits in `tail_hex`
+        let own = match &shown {
+            Shown::Content(c) => c.len() as u64,
+            _ => len,
+        };
+        if own < len {
+            let tail = match f.get("tail_hex") {
+                Some(_) => shown_of(f.get("tail_hex")),
+                None => Shown::PlaceOnly,
+            };
+            out.push((offset + own, len - own, tail));
+        }
+        if f.get("mask").is_some() {
+            for i in 0..own {
+                let part = match &shown {
+                    Shown::Content(c) => Shown::Content(vec![c[i as usize]]),
+                    other => other.clone(),
+                };
+                merge_byte(&mut shared, offset + i, part);
+            }
         } else {
-            let h = f["hex"].as_str().unwrap();
-            let b = (0..h.len() / 2)
-                .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
-                .collect();
-            out.push((offset, len, Shown::Content(b)));
+            out.push((offset, own, shown));
         }
     }
+    for u in v["unknown_bits"].as_array().into_iter().flatten() {
+        let at = base + u["offset"].as_u64().unwrap();
+        merge_byte(&mut shared, at, shown_of(u.get("unknown_hex")));
+    }
+    out.extend(shared.into_iter().map(|(at, s)| (at, 1, s)));
     unknown_pieces(&v["unknown"], base, out);
 }
 
@@ -171,4 +218,38 @@ pub fn flatten(doc: &serde_json::Value) -> Vec<Piece> {
 /// The whole chunks of 8 bytes of a range: each is searched for in an output.
 pub fn chunks8(b: &[u8]) -> Vec<&[u8]> {
     b.chunks(8).filter(|c| c.len() == 8).collect()
+}
+
+/// The record that the fields, the unknown bits and the unknown bytes give back, and for each byte the number of
+/// parts that claim a bit of it more than once (0 or 1: no bit is claimed twice).
+pub fn put_back(d: &hydra_pack::layout::DecodedRecord<'_>, rec: &[u8]) -> (Vec<u8>, Vec<u32>) {
+    let mut back = vec![0u8; rec.len()];
+    let mut claimed = vec![0u8; rec.len()];
+    let mut twice = vec![0u32; rec.len()];
+    let mut claim = |at: usize, mask: u8, value: u8| {
+        twice[at] += u32::from(claimed[at] & mask != 0);
+        claimed[at] |= mask;
+        back[at] |= value & mask;
+    };
+    for f in &d.fields {
+        let Some(v) = f.value else { continue };
+        for (i, b) in v.iter().enumerate() {
+            let mask = if f.mask == 0 {
+                0xFF
+            } else {
+                (f.mask >> (8 * i.min(3))) as u8
+            };
+            claim(f.offset + i, mask, *b);
+        }
+    }
+    for s in &d.unknown {
+        for (i, b) in rec.iter().enumerate().skip(s.offset).take(s.len) {
+            claim(i, 0xFF, *b);
+        }
+    }
+    for u in &d.unknown_bits {
+        claim(u.offset, u.mask, rec[u.offset]);
+    }
+    assert!(claimed.iter().all(|&c| c == 0xFF));
+    (back, twice)
 }

@@ -9,18 +9,18 @@ shows its target or its stored number and a mark. Only the layout `first_family`
 Fields with no known meaning stay unknown bytes, and local output hides them until the owner decides otherwise.
 The module works on byte buffers only and sends nothing.
 
-Source kind: "analysis of vendor files". The kit's dictionary is `spec/fields.json`.
+Source kind: "analysis of vendor files". The fields of the channel and contact tables have the source kind `vendor-program`, plus `vendor-file` where vendor files also show them. The kit's dictionary is `spec/fields.json`.
 
 ## Requirements
 
 ### Requirement: H10.1 Declared fields
-The pack SHALL declare each field of nodes 38, 39, 704, 36 and 35 of the first family once, with key, node, offset, width, byte order, type, values, status and source kind "analysis of vendor files". The kit's dictionary holds what it can express. The repeated member entries of node 35 are declared in the layout module only. For all five nodes, a field that does not fit entirely into its record SHALL be absent.
+The pack SHALL declare each field of nodes 38, 39, 704, 36 and 35 of the first family once, in the code table and in the kit's dictionary, with place, mask, type, values or range, unit, scale, status and source kind. The name SHALL stay the first field of its node. A field that does not fit entirely into its record SHALL be absent.
 
 Tests: `the_dictionary_declares_each_field_once_and_equals_the_code_table`
 
 #### Scenario: Dictionary and code table
 - **WHEN** the dictionary and the code table are read
-- **THEN** each field is in the dictionary once and its node, offset, width, type, status and source kind equal the code table
+- **THEN** each field is in the dictionary once and its node, offset, width, mask, type, status and source list equal the code table
 - **AND** the member entries are in no dictionary entry
 
 #### Scenario: Fields and statuses
@@ -31,6 +31,14 @@ Tests: `the_dictionary_declares_each_field_once_and_equals_the_code_table`
 - **AND** the bytes of node 35 at +2, +8 and +12 are in no field
 
 Tests of this scenario: `the_statuses_and_places_are_those_of_the_request`
+
+#### Scenario: Channel and contact fields
+- **WHEN** the declarations of nodes 38, 39 and 704 are read
+- **THEN** they hold the fields of the request's tables at their stated places, widths and masks, with the source kind `vendor-program`, plus `vendor-file` where vendor files also show the field, and the status unconfirmed where the request says so
+- **AND** the dictionary holds mask, unit, scale and range; the value lists stay in the layout module
+- **AND** the places that no table row names, such as node 38 +0x3D, +0x45 and +0x47, node 39 from +0x4C and node 704 +0x26 and from +0x40, are in no field
+
+Tests of this scenario: `each_row_of_the_request_is_a_field_at_its_place_with_its_status`
 
 ### Requirement: H10.2 Other layouts
 Only the layout `first_family` SHALL have declared fields and tables. For the older family, variants A and B and a layout that is not known, the document of `render` SHALL equal the document made with no declared fields, and SHALL have no member `tables`.
@@ -75,13 +83,23 @@ Tests: `names_decode_up_to_the_terminator_or_16_units`, `a_name_that_does_not_de
 - **AND** the marks are `not_decoded` (unpaired surrogate), `control_character` (U+0000 to U+001F, U+007F, U+0080 to U+009F) and `bytes_after_terminator`
 
 ### Requirement: H10.6 Values outside their list
-A value outside its known value list or range SHALL be shown as its stored number with the mark `not_known`. It SHALL NOT be replaced by a default.
+A number SHALL show its decoded value and its unit. A value outside its list or range SHALL show its stored number and the mark `not_known`, with no label, unit or default. A scaled value SHALL also show its stored number, with integer arithmetic that cannot overflow.
 
 Tests: `a_value_outside_its_list_shows_the_stored_number_and_a_mark`
 
 #### Scenario: Unknown kind
 - **WHEN** a member kind is 2 or a cache kind is 0xFFFF
 - **THEN** the stored number and the mark `not_known` are shown, and no label
+
+#### Scenario: Numbers
+- **WHEN** transmit_timeout is stored as 3, or as 0, and rssi_threshold as 124, 79 or 125
+- **THEN** the first shows 15 s with the stored number 3, the second shows the label `no limit`, the third shows -124 dBm with the stored number, and the last two show the stored number and `not_known`
+- **AND** a report step of 120 and 1860 decodes in ms, and 1920 and 150 are `not_known`; a pre-alert of 10 decodes and 11 is `not_known`
+- **AND** a contact call type of 0, 1 and 2 shows private, group and all, and 16 shows the stored number and `not_known`
+- **AND** the digital channel spacing 0 shows 6.25 kHz, and 1, 2 and 3 are `not_known`
+- **AND** every field decodes at its maximum stored value without a panic
+
+Tests of this scenario: `a_number_shows_its_value_and_its_unit_and_a_value_outside_its_range_is_not_known`
 
 ### Requirement: H10.7 Zones
 A zone SHALL take its name and count from the live node 36 record, and its members from the node 35 record at the same physical index (unconfirmed, and marked so). The node 36 count is authoritative. Member i (from 1) is read from entry 2i-1; entry 2i is its copy. A zone lists only the members that fit, and marks each difference.
@@ -96,7 +114,7 @@ Tests: `zones_take_their_members_from_the_list_with_the_same_physical_index`, `z
 - **AND** there is no panic
 
 ### Requirement: H10.8 References
-Each reference field SHALL declare its target table, whether it holds a logical position or a physical slot, its first number and its values for none. A reference SHALL show its stored number and, when it resolves through H8.7, the target table, position, physical index and name. A reference that does not resolve SHALL show its stored number and the mark `not_resolved`. It SHALL NOT be guessed.
+A reference field SHALL declare its target table, what it holds (a logical position or a physical slot), its first number and its values for none. It SHALL show its stored number and, when it resolves through H8.7, the target table, position, physical index and name; otherwise its stored number and the mark `not_resolved`. It SHALL NOT be guessed.
 
 Tests: `a_reference_shows_its_target_or_the_stored_number_and_the_not_resolved_mark`
 
@@ -112,6 +130,13 @@ Tests: `a_reference_shows_its_target_or_the_stored_number_and_the_not_resolved_m
 #### Scenario: Analog kind
 - **WHEN** a member has the kind 1
 - **THEN** it resolves in the analog table and not in the digital table
+
+#### Scenario: Transmit contact
+- **WHEN** the transmit contact of a digital channel, a 1-based physical slot of node 704 with 0 for none, holds the slot of a live contact, 0, the slot of a stale or an empty record, a slot past the node, or a slot of a node with no live count
+- **THEN** the first shows the position, the index and the name of the contact, 0 shows `none`, and the others show the stored number and `not_resolved`, with no name of those records
+- **AND** with node 704 hidden, the name of the target shows the marker
+
+Tests of this scenario: `a_transmit_contact_resolves_only_to_a_live_contact_by_its_physical_slot`
 
 ### Requirement: H10.9 Hidden names
 A field that overlaps a hidden range SHALL show the kit's marker `{"redacted": true}` with its place and length, also in `tables` and as the name of a reference target. With `reveal_hidden` on, local output SHALL show the value as in H11.4.
@@ -131,7 +156,7 @@ Tests: `a_hidden_name_shows_the_marker_also_as_the_name_of_a_target`
 Tests of this scenario: `a_hidden_zone_node_hides_the_count_the_members_and_their_targets`
 
 ### Requirement: H10.10 Undecoded bytes
-Until the facts for the secret ranges of these records arrive, local output SHALL hide the bytes with no known meaning in the data of nodes 38, 39, 704, 36 and 35 of the first family with the kit's marker, and show their place and length. Decoded fields SHALL stay visible, and counted members in `tables`. `reveal_hidden` SHALL show the hidden bytes as in H11.4. The raw image SHALL NOT change.
+Local output SHALL hide the bytes and the bits with no known meaning in nodes 38, 39, 704, 36 and 35 of the first family with the kit's marker, and show their place and length or mask. Decoded fields and counted members in `tables` SHALL stay visible. `reveal_hidden` SHALL show the hidden values as in H11.4. The raw image SHALL NOT change.
 
 Tests: `the_bytes_with_no_known_meaning_are_hidden_and_come_back_with_reveal`
 
@@ -161,6 +186,14 @@ Tests of this scenario: `only_the_first_family_gets_tables_and_fields` for the l
 
 Tests of this scenario: `zone_counts_are_authoritative_and_bounded_by_the_record`, `the_undecoded_bytes_of_each_of_the_five_nodes_are_hidden_also_outside_a_whole_record`
 
+#### Scenario: Unknown bits and phone digits
+- **WHEN** all unknown bits of a record of node 38, 39 or 704 are set, and the same record has them clear
+- **THEN** the local document and the text of `show` are equal for both, and with `reveal_hidden` the set bits show with their offset and mask
+- **AND** the stored form of each bit field has 0 in every bit outside its mask, and the image buffer does not change
+- **AND** the digit bytes of a phone number behind its length show the marker in `tail_hex`, also when the length is above 16, and `reveal_hidden` shows them
+
+Tests of this scenario: `unknown_bits_are_hidden_like_unknown_bytes_and_come_back_with_reveal`, `a_phone_number_has_a_length_and_digits_and_hides_the_digits_behind_its_length`, `the_new_fields_are_in_the_text_and_the_unknown_bits_are_not`
+
 ### Requirement: H10.11 Shared output
 Shared output SHALL have no member `tables` and SHALL show no content of a record, also not of a declared field: only the place and the length. The declared header fields SHALL stay as they are.
 
@@ -185,7 +218,7 @@ Tests: `damaged_images_give_a_document_or_a_refusal_and_never_panic`, `the_new_t
 - **THEN** it uses no file, network, process or device API
 
 ### Requirement: H10.13 Synthetic images
-The generator of H8.10 SHALL make synthetic first-family images with its own copy of the field facts, without reading the pack, and the MANIFEST SHALL hold the expected tables.
+The generator of H8.10 SHALL make synthetic first-family images with its own copy of the field facts, without reading the pack, and the MANIFEST SHALL hold the expected tables. The bytes of an existing sample SHALL NOT change.
 
 Tests: `the_generator_makes_the_images_of_the_spec`, `the_tables_of_every_image_equal_its_manifest_entry`
 
@@ -196,3 +229,67 @@ Tests: `the_generator_makes_the_images_of_the_spec`, `the_tables_of_every_image_
 #### Scenario: Cases
 - **WHEN** the images are read
 - **THEN** they cover every declared field at a distinct value, live records out of physical order, stale records, a node with k = 0, references that resolve and that do not, a value outside its list, names that do not decode, a control character, and zones with no member, with 448 members, with a count larger than the record, and with differing counts and copies
+- **AND** the samples of the channel and contact fields give each field each listed value, the ends of each range and one past it, both tone forms with each kind, a DCS code with a digit above 7, phone numbers of 0, 1, 16 and 17 digits, and a transmit contact that is live, stale, empty, 0, outside the node and unlisted
+
+### Requirement: H10.14 Bit fields
+A field SHALL be able to be one or more adjacent bits of one byte, or the low 12 bits of a u16 little endian. Its document SHALL show the offset, the length in bytes and the mask. Bit 0 is the least significant bit. A one-bit field is `off` for 0 and `on` for 1, unless the request names its values. A bit field with a value list shows the label of its value.
+
+Tests: `a_bit_field_shows_its_own_bits_and_each_listed_value`
+
+#### Scenario: Power
+- **WHEN** the power field of a digital channel (+0x21, bits 1 to 2) is 0, 1 and 2
+- **THEN** it shows high, middle and low, with offset 0x21, length 1 and mask 0x06
+
+#### Scenario: Shared byte
+- **WHEN** two fields share one byte
+- **THEN** each shows only its own bits, and the high 4 bits of +0x5B do not change a mixed DCS value
+
+### Requirement: H10.15 Frequencies
+A frequency SHALL be shown as an integer in Hz, with no floating point. The values 0 and 0xFFFFFFFF SHALL be shown as stored, with no special meaning.
+
+Tests: `a_frequency_is_an_integer_in_hz_and_zero_and_all_ones_have_no_meaning`
+
+#### Scenario: Frequency
+- **WHEN** a receive frequency is stored as 438500000, 0 or 4294967295
+- **THEN** the document shows that number with the unit Hz and no mark
+
+### Requirement: H10.16 Tones
+A tone SHALL show its kind and its value: a CTCSS tone in 0.1 Hz steps, a DCS code as three octal digits. A DCS code that is not three octal digits SHALL show the stored number and `not_known`. In a digital channel, kind and value are separate fields, and each shows its own content also when the kind is none.
+
+Tests: `a_tone_shows_its_kind_and_its_value`
+
+#### Scenario: Analog tone
+- **WHEN** an analog tone u16 has the kind in bits 14 and 15 (none, CTCSS, DCS, DCS inverted; the last label is unconfirmed) and the value in bits 0 to 13, as CTCSS in 0.1 Hz or as the digits of a DCS code read as a decimal number
+- **THEN** kind CTCSS with the value 885 shows `CTCSS 88.5 Hz`, and kind DCS with the value 754 shows `DCS 754`
+- **AND** the value 758 or 1000 shows the stored number and `not_known`
+
+#### Scenario: Digital tone
+- **WHEN** a digital channel stores the mixed tone kinds in byte +0x50 and each mixed DCS code as a binary number in the low 12 bits, and a code is 0x039 or above octal 777, and the tone kind is none with a CTCSS value of 885
+- **THEN** the code shows 071 or `not_known`, and the CTCSS field shows 88.5 Hz
+
+### Requirement: H10.17 References to tables that are not decoded
+The fields receive_group (node 108), emergency_system (node 78) and list (node 109 or 122) of a digital channel, and scan_list (node 109) of an analog channel, SHALL show the stored number, the label `none` for 0, and otherwise the mark `target_not_decoded`, with no name. Other links (emergency_system_position, signalling system numbers, contact previous and next) SHALL show numbers and not be resolved.
+
+Tests: `references_to_tables_that_are_not_decoded_show_numbers_only`
+
+#### Scenario: Stored numbers
+- **WHEN** receive_group is 0 and 3, and a contact has previous 5
+- **THEN** the first shows `none`, the second shows 3 and `target_not_decoded`, and the contact link shows 5 with no mark and no name
+
+### Requirement: H10.18 Revert channels
+A revert channel field (location, registration, battery) SHALL show 0 as `none`, 0xFFFF as `this channel`, and any other number as stored with the mark `not_resolved`. It SHALL NOT be resolved. The three fields are unconfirmed.
+
+Tests: `references_to_tables_that_are_not_decoded_show_numbers_only`
+
+#### Scenario: Revert
+- **WHEN** a revert channel is 0, 65535 and 5
+- **THEN** they show `none`, `this channel`, and 5 with `not_resolved` and no name
+
+### Requirement: H10.19 Phone numbers
+The contact phone number SHALL be read from the length byte at +0x2F and 16 digit bytes from +0x30. The length gives the number of digits, at most 16, and each digit byte inside the length holds 0 to 9. A length above 16 or a used digit above 9 SHALL show the mark `not_known` and no text. The field is unconfirmed.
+
+Tests: `a_phone_number_has_a_length_and_digits_and_hides_the_digits_behind_its_length`
+
+#### Scenario: Lengths
+- **WHEN** the length is 0, 1, 16, 17, or 3 with a digit byte of 10 inside the length
+- **THEN** the first three show an empty number, one digit and 16 digits, and the last two show the stored length and `not_known`, with no digits

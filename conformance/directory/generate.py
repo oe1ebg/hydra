@@ -435,6 +435,365 @@ def field_doc(spec, rec, hidden, offset=None):
     return f
 
 
+# The fields of the request's tables, in the generator's own words: (name, offset, width, mask, type, how it is shown,
+# named values, closed, status, also seen in vendor files). A mask of 0 means the whole number.
+F38 = [
+    ('receive_only', 0x21, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('power', 0x21, 1, 0x6, 'bits', ('plain',), {0: 'high', 1: 'middle', 2: 'low'}, True, 'confirmed', False),
+    ('channel_spacing', 0x21, 1, 0x18, 'bits', ('plain',), {0: '6.25 kHz'}, True, 'confirmed', False),
+    ('ip_transit', 0x21, 1, 0x20, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('ip_transit_slot', 0x21, 1, 0xC0, 'bits', ('plain',), {0: 'slot 1', 1: 'slot 2'}, True, 'confirmed', False),
+    ('receive_frequency', 0x24, 4, 0x0, 'u32', ('freq',), {}, False, 'confirmed', True),
+    ('transmit_frequency', 0x28, 4, 0x0, 'u32', ('freq',), {}, False, 'confirmed', True),
+    ('transmit_admit', 0x2C, 1, 0x0, 'u8', ('plain',), {0: 'always', 1: 'channel free', 2: 'colour code free'}, True, 'confirmed', False),
+    ('transmit_timeout', 0x2D, 1, 0x0, 'u8', ('timeout',), {}, False, 'confirmed', False),
+    ('timeout_pre_alert', 0x2E, 1, 0x0, 'u8', ('range', 0, 10, 's'), {}, False, 'confirmed', False),
+    ('timeout_rekey', 0x2F, 1, 0x0, 'u8', ('range', 0, 60, 's'), {}, False, 'confirmed', False),
+    ('timeout_reset', 0x30, 1, 0x0, 'u8', ('range', 0, 255, 's'), {}, False, 'confirmed', False),
+    ('colour_code', 0x31, 1, 0xF, 'bits', ('range', 0, 15, ''), {}, False, 'confirmed', False),
+    ('private_call_confirmed', 0x31, 1, 0x10, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('priority_interrupt_encode', 0x31, 1, 0x20, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('priority_interrupt_decode', 0x31, 1, 0x40, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('priority_interrupt_reliable', 0x31, 1, 0x80, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('transmit_contact', 0x32, 2, 0x0, 'u16', ('contact',), {}, False, 'confirmed', True),
+    ('receive_group', 0x34, 2, 0x0, 'u16', ('target',), {}, False, 'confirmed', True),
+    ('emergency_system', 0x36, 1, 0x0, 'u8', ('target',), {}, False, 'confirmed', True),
+    ('emergency_alarm_indication', 0x37, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('emergency_alarm_acknowledge', 0x37, 1, 0x2, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('emergency_call_indication', 0x37, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('option_board_encryption', 0x37, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('list', 0x38, 1, 0x0, 'u8', ('target',), {}, False, 'confirmed', True),
+    ('auto_start_scan', 0x39, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('talk_around', 0x39, 1, 0x2, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('whisper', 0x39, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('beat_shift', 0x39, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('radio_registration', 0x39, 1, 0x10, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('ip_multi_site', 0x39, 1, 0x20, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('audio_in_remote_monitor', 0x39, 1, 0x80, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('duplex_flag', 0x39, 1, 0x40, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'unconfirmed', True),
+    ('slot', 0x3A, 1, 0x3, 'bits', ('plain',), {0: 'slot 1', 1: 'slot 2', 2: 'pseudo trunk', 3: 'slot 1 and 2'}, True, 'confirmed', False),
+    ('auto_start_roam', 0x3A, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('quick_location', 0x3A, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('vox', 0x3A, 1, 0x40, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('list_kind', 0x3A, 1, 0x30, 'bits', ('plain',), {0: 'none', 1: 'scan list', 2: 'roam list'}, True, 'confirmed', True),
+    ('duplex_copy', 0x3B, 1, 0x0, 'u8', ('plain',), {0: 'off', 1: 'on'}, True, 'unconfirmed', True),
+    ('encryption', 0x3C, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('encryption_type', 0x3C, 1, 0x2, 'bits', ('plain',), {0: 'basic', 1: 'full'}, True, 'confirmed', False),
+    ('single_frequency_repeater', 0x3C, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('single_frequency_repeater_auto', 0x3C, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('single_frequency_repeater_mode', 0x3C, 1, 0x30, 'bits', ('plain',), {0: 'off', 1: 'single', 2: 'multiple'}, True, 'confirmed', False),
+    ('encryption_random_key', 0x3C, 1, 0x40, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('encryption_multi_key_receive', 0x3C, 1, 0x80, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('location_revert_channel', 0x3E, 2, 0x0, 'u16', ('revert',), {}, False, 'unconfirmed', False),
+    ('digital_ip_multi_site', 0x40, 1, 0x0, 'u8', ('plain',), {0: 'none', 1: 'slot 1', 2: 'slot 2', 3: 'slot 1 and 2'}, True, 'confirmed', False),
+    ('in_call_transmit_admit', 0x41, 1, 0x0, 'u8', ('plain',), {0: 'always', 1: 'as transmit_admit', 2: 'priority interrupt', 3: 'colour code free'}, True, 'confirmed', False),
+    ('phone_system', 0x42, 1, 0x0, 'u8', ('plain',), {0: 'none', 1: 'phone'}, True, 'unconfirmed', True),
+    ('pseudo_trunk_transmit_slot', 0x43, 1, 0x3, 'bits', ('plain',), {0: 'none', 1: 'slot 1', 2: 'slot 2'}, True, 'confirmed', False),
+    ('enhanced_channel_access', 0x43, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('direct_mode_two_slots', 0x43, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('per_channel_output', 0x43, 1, 0x40, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('memory_card', 0x43, 1, 0x80, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('timing_leader', 0x43, 1, 0x30, 'bits', ('plain',), {0: 'not eligible', 1: 'eligible', 2: 'preferred'}, True, 'confirmed', False),
+    ('slot1_encryption', 0x44, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('slot1_encryption_type', 0x44, 1, 0x2, 'bits', ('plain',), {0: 'basic', 1: 'full'}, True, 'confirmed', False),
+    ('slot1_multi_key_receive', 0x44, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('slot2_encryption', 0x46, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('slot2_encryption_type', 0x46, 1, 0x2, 'bits', ('plain',), {0: 'basic', 1: 'full'}, True, 'confirmed', False),
+    ('slot2_multi_key_receive', 0x46, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('registration_revert_channel', 0x48, 2, 0x0, 'u16', ('revert',), {}, False, 'unconfirmed', False),
+    ('rssi_threshold', 0x4A, 1, 0x0, 'u8', ('negative', 80, 124), {}, False, 'confirmed', False),
+    ('access_protection', 0x4B, 1, 0x7, 'bits', ('plain',), {0: 'none', 1: 'signalling frame'}, True, 'confirmed', False),
+    ('receive_encrypted_only', 0x4B, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('auto_talk_around', 0x4B, 1, 0x10, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('location_report_slot', 0x4B, 1, 0x60, 'bits', ('plain',), {0: 'none', 1: 'slot 1', 2: 'slot 2', 3: 'free slot'}, True, 'confirmed', False),
+    ('battery_revert_channel', 0x4E, 2, 0x0, 'u16', ('revert',), {}, False, 'unconfirmed', False),
+    ('mixed_receive', 0x50, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', True),
+    ('mixed_receive_tone_kind', 0x50, 1, 0x6, 'bits', ('plain',), {0: 'CTCSS', 1: 'DCS', 2: 'DCS inverted', 3: 'none'}, True, 'unconfirmed', True),
+    ('mixed_transmit_tone_kind', 0x50, 1, 0x18, 'bits', ('plain',), {0: 'CTCSS', 1: 'DCS', 2: 'DCS inverted', 3: 'none'}, True, 'unconfirmed', True),
+    ('mixed_channel_spacing', 0x50, 1, 0x60, 'bits', ('plain',), {0: '12.5 kHz', 1: '20 kHz', 2: '25 kHz'}, True, 'confirmed', False),
+    ('mixed_squelch_level', 0x50, 1, 0x80, 'bits', ('plain',), {0: 'normal', 1: 'tight'}, True, 'confirmed', False),
+    ('mixed_receive_dcs', 0x52, 2, 0xFFF, 'u16', ('dcs',), {}, False, 'confirmed', True),
+    ('mixed_tail_revert', 0x53, 1, 0x10, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('mixed_emphasis', 0x53, 1, 0x20, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('mixed_scrambler', 0x53, 1, 0x40, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('mixed_squelch_mode', 0x53, 1, 0x80, 'bits', ('plain',), {0: 'carrier', 1: 'tone'}, True, 'confirmed', False),
+    ('mixed_receive_ctcss', 0x54, 2, 0x0, 'u16', ('ctcss',), {}, False, 'confirmed', True),
+    ('mixed_auto_reset_mode', 0x56, 1, 0x0, 'u8', ('plain',), {0: 'off', 1: 'carrier override', 2: 'carrier independent'}, True, 'confirmed', False),
+    ('mixed_auto_reset_time', 0x57, 1, 0x0, 'u8', ('range', 1, 255, 's'), {}, False, 'unconfirmed', False),
+    ('mixed_tail_revert_angle', 0x58, 1, 0x1, 'bits', ('plain',), {0: '120 degrees', 1: '180 degrees'}, True, 'confirmed', False),
+    ('mixed_compandor', 0x58, 1, 0x2, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('mixed_flat_audio', 0x58, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('mixed_transmit_mode', 0x58, 1, 0x8, 'bits', ('plain',), {0: 'digital', 1: 'analog'}, True, 'confirmed', False),
+    ('mixed_transmit_admit', 0x59, 1, 0x0, 'u8', ('plain',), {0: 'always', 1: 'channel free', 2: 'tone correct', 3: 'tone not correct'}, True, 'confirmed', False),
+    ('mixed_transmit_dcs', 0x5A, 2, 0xFFF, 'u16', ('dcs',), {}, False, 'confirmed', True),
+    ('mixed_transmit_ctcss', 0x5C, 2, 0x0, 'u16', ('ctcss',), {}, False, 'confirmed', True),
+    ('mixed_rssi_threshold', 0x5E, 1, 0x0, 'u8', ('negative', 80, 124), {}, False, 'unconfirmed', False),
+    ('slot1_enhanced_data', 0x60, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('slot2_enhanced_data', 0x60, 1, 0x2, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('slot1_enhanced_data_compatible', 0x60, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('slot2_enhanced_data_compatible', 0x60, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('slot1_report_interval', 0x62, 2, 0x0, 'u16', ('range', 3, 1200, 's'), {}, False, 'confirmed', False),
+    ('slot1_report_step', 0x64, 2, 0x0, 'u16', ('step', 120, 1860, 60, 'ms'), {}, False, 'confirmed', False),
+    ('slot1_channel_load', 0x66, 1, 0x0, 'u8', ('oneof', [50, 67, 75, 80, 90], 'percent'), {}, False, 'confirmed', False),
+    ('slot2_report_interval', 0x68, 2, 0x0, 'u16', ('range', 3, 1200, 's'), {}, False, 'confirmed', False),
+    ('slot2_report_step', 0x6A, 2, 0x0, 'u16', ('step', 120, 1860, 60, 'ms'), {}, False, 'confirmed', False),
+    ('slot2_channel_load', 0x6C, 1, 0x0, 'u8', ('oneof', [50, 67, 75, 80, 90], 'percent'), {}, False, 'confirmed', False),
+    ('slot1_max_report_order', 0x70, 4, 0x0, 'u32', ('plain',), {}, False, 'confirmed', False),
+    ('slot2_max_report_order', 0x74, 4, 0x0, 'u32', ('plain',), {}, False, 'confirmed', False),
+]
+F39 = [
+    ('receive_only', 0x21, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('power', 0x21, 1, 0x6, 'bits', ('plain',), {0: 'high', 1: 'middle', 2: 'low'}, True, 'confirmed', False),
+    ('channel_spacing', 0x21, 1, 0x18, 'bits', ('plain',), {0: '12.5 kHz', 1: '20 kHz', 2: '25 kHz'}, True, 'confirmed', False),
+    ('receive_frequency', 0x24, 4, 0x0, 'u32', ('freq',), {}, False, 'confirmed', True),
+    ('transmit_frequency', 0x28, 4, 0x0, 'u32', ('freq',), {}, False, 'confirmed', True),
+    ('receive_tone', 0x2C, 2, 0x0, 'u16', ('atone',), {}, False, 'confirmed', True),
+    ('transmit_tone', 0x2E, 2, 0x0, 'u16', ('atone',), {}, False, 'confirmed', True),
+    ('receive_squelch', 0x30, 1, 0x0, 'u8', ('plain',), {0: 'carrier', 1: 'tone', 2: 'signalling', 3: 'tone and signalling', 4: 'tone or signalling'}, True, 'confirmed', False),
+    ('monitor_squelch', 0x31, 1, 0x0, 'u8', ('plain',), {0: 'carrier', 1: 'tone', 2: 'open'}, True, 'confirmed', False),
+    ('channel_change_squelch', 0x32, 1, 0x0, 'u8', ('plain',), {0: 'as receive', 1: 'as monitor'}, True, 'confirmed', False),
+    ('forced_monitor', 0x33, 1, 0x0, 'u8', ('plain',), {0: 'off', 1: 'only when the channel is busy', 2: 'always'}, True, 'confirmed', False),
+    ('squelch_level', 0x34, 1, 0x3, 'bits', ('plain',), {0: 'open', 1: 'normal', 2: 'tight'}, True, 'confirmed', False),
+    ('transmit_admit', 0x35, 1, 0x0, 'u8', ('plain',), {0: 'always', 1: 'channel free', 2: 'tone correct', 3: 'tone not correct'}, True, 'confirmed', False),
+    ('transmit_timeout', 0x36, 1, 0x0, 'u8', ('timeout',), {}, False, 'confirmed', False),
+    ('timeout_pre_alert', 0x37, 1, 0x0, 'u8', ('range', 0, 10, 's'), {}, False, 'confirmed', False),
+    ('timeout_rekey', 0x38, 1, 0x0, 'u8', ('range', 0, 60, 's'), {}, False, 'confirmed', False),
+    ('timeout_reset', 0x39, 1, 0x0, 'u8', ('range', 0, 255, 's'), {}, False, 'confirmed', False),
+    ('auto_reset_mode', 0x3A, 1, 0x0, 'u8', ('plain',), {0: 'off', 1: 'carrier override', 2: 'carrier independent', 3: 'manual override'}, True, 'confirmed', False),
+    ('auto_reset_time', 0x3B, 1, 0x0, 'u8', ('range', 1, 255, 's'), {}, False, 'confirmed', False),
+    ('call_answer_time', 0x3C, 1, 0x0, 'u8', ('range', 1, 255, 's'), {}, False, 'confirmed', False),
+    ('signalling', 0x3D, 1, 0xF, 'bits', ('plain',), {0: 'none', 1: 'two-tone', 2: 'five-tone', 4: 'HDC1200'}, True, 'confirmed', False),
+    ('receive_signalling_system', 0x3E, 1, 0x7, 'bits', ('plain',), {0: 'none'}, False, 'unconfirmed', True),
+    ('transmit_signalling_system', 0x3E, 1, 0x38, 'bits', ('plain',), {0: 'none'}, False, 'unconfirmed', True),
+    ('emergency_system_position', 0x3F, 1, 0x0, 'u8', ('plain',), {0: 'none'}, False, 'unconfirmed', True),
+    ('emergency_alarm_indication', 0x40, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('emergency_alarm_acknowledge', 0x40, 1, 0x2, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('emergency_call_indication', 0x40, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('option_board_encryption', 0x40, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('scan_list', 0x41, 1, 0x0, 'u8', ('target',), {}, False, 'confirmed', True),
+    ('auto_start_scan', 0x42, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('talk_around', 0x42, 1, 0x2, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('whisper', 0x42, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('beat_shift', 0x42, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('emphasis', 0x42, 1, 0x10, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('compandor', 0x42, 1, 0x20, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('scrambler', 0x42, 1, 0x40, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('duplex_flag', 0x42, 1, 0x80, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'unconfirmed', True),
+    ('duplex_copy', 0x43, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'unconfirmed', True),
+    ('tail_revert_angle', 0x43, 1, 0x2, 'bits', ('plain',), {0: '120 degrees', 1: '180 degrees'}, True, 'confirmed', False),
+    ('flat_audio', 0x43, 1, 0x4, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('analog_speaker', 0x43, 1, 0x20, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('tone_required_for_data', 0x43, 1, 0x40, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('vox', 0x43, 1, 0x80, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('repeat_path', 0x44, 1, 0x0, 'u8', ('plain',), {0: 'repeater', 1: 'repeater base'}, True, 'confirmed', False),
+    ('multiple_tones', 0x45, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('tail_revert', 0x45, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('per_channel_output', 0x45, 1, 0x10, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('carrier_sync', 0x45, 1, 0x20, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('ip_multi_site', 0x45, 1, 0x40, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('admit_not_used_in_auto_reset', 0x47, 1, 0x1, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'confirmed', False),
+    ('phone_system', 0x48, 1, 0x0, 'u8', ('plain',), {0: 'none', 1: 'phone'}, True, 'unconfirmed', True),
+    ('service_type', 0x49, 1, 0x0, 'u8', ('plain',), {0: 'service', 1: 'signal'}, True, 'confirmed', False),
+    ('rssi_threshold', 0x4A, 1, 0x0, 'u8', ('negative', 80, 124), {}, False, 'confirmed', False),
+    ('transmit_to_receive_delay', 0x4B, 1, 0x0, 'u8', ('range', 0, 50, 's'), {}, False, 'confirmed', False),
+]
+F704 = [
+    ('previous', 0x00, 2, 0x0, 'u16', ('plain',), {}, False, 'unconfirmed', True),
+    ('next', 0x02, 2, 0x0, 'u16', ('plain',), {}, False, 'unconfirmed', True),
+    ('call_type', 0x24, 1, 0x0, 'u8', ('plain',), {0: 'private', 1: 'group', 2: 'all'}, True, 'confirmed', False),
+    ('phone_number_present', 0x25, 1, 0x8, 'bits', ('plain',), {0: 'off', 1: 'on'}, True, 'unconfirmed', True),
+    ('call_id', 0x28, 4, 0x0, 'u32', ('plain',), {}, False, 'confirmed', False),
+    ('phone_number', 0x2F, 17, 0x0, 'phone', ('phone',), {}, False, 'unconfirmed', True),
+]
+
+
+NEW_FIELDS = {38: F38, 39: F39, 704: F704}
+TONE_KINDS = ["none", "CTCSS", "DCS", "DCS inverted"]
+
+
+def raw_number(mask, b):
+    n = int.from_bytes(b[:4], "little")
+    return n if not mask else (n & mask) >> ((mask & -mask).bit_length() - 1)
+
+
+def own_bytes(mask, b):
+    if not mask:
+        return bytes(b)
+    return bytes(x & ((mask >> (8 * min(i, 3))) & 0xFF) for i, x in enumerate(b))
+
+
+def tenths(n):
+    return "%d.%d" % (n // 10, n % 10)
+
+
+def dcs_digits(n):
+    ok = n <= 999 and n // 100 <= 7 and (n // 10) % 10 <= 7 and n % 10 <= 7
+    return "%03d" % n if ok else None
+
+
+def phone_used(first):
+    return first if first <= 16 else 0
+
+
+def decode_new(f, b):
+    name, off, width, mask, ty, rep, values, closed, status, files = f
+    kind = rep[0]
+    if ty == "phone":
+        length = b[0]
+        digits = b[1:1 + phone_used(length)]
+        if length <= 16 and all(d <= 9 for d in digits):
+            return {"value": "".join(chr(48 + d) for d in digits)}
+        return {"value": length, "marks": ["not_known"]}
+    n = raw_number(mask, b)
+    if kind == "plain":
+        d = {"value": n}
+        if n in values:
+            d["label"] = values[n]
+        elif closed:
+            d["marks"] = ["not_known"]
+        return d
+    if kind in ("target", "contact"):
+        if n == 0:
+            return {"value": 0, "label": "none"}
+        return {"value": n, "marks": ["target_not_decoded"]} if kind == "target" else {"value": n}
+    if kind == "range":
+        if rep[1] <= n <= rep[2]:
+            return dict({"value": n}, **({"unit": rep[3]} if rep[3] else {}))
+        return {"value": n, "marks": ["not_known"]}
+    if kind == "timeout":
+        if n == 0:
+            return {"value": 0, "label": "no limit", "stored": 0}
+        return {"value": n * 5, "unit": "s", "stored": n}
+    if kind == "negative":
+        if rep[1] <= n <= rep[2]:
+            return {"value": -n, "unit": "dBm", "stored": n}
+        return {"value": n, "stored": n, "marks": ["not_known"]}
+    if kind == "step":
+        if rep[1] <= n <= rep[2] and (n - rep[1]) % rep[3] == 0:
+            return {"value": n, "unit": rep[4]}
+        return {"value": n, "marks": ["not_known"]}
+    if kind == "oneof":
+        if n in rep[1]:
+            return {"value": n, "unit": rep[2]}
+        return {"value": n, "marks": ["not_known"]}
+    if kind == "freq":
+        return {"value": n, "unit": "Hz"}
+    if kind == "atone":
+        k, v = (n >> 14) & 3, n & 0x3FFF
+        d = {"value": v, "label": TONE_KINDS[k]}
+        if k == 0:
+            d["text"] = "none"
+        elif k == 1:
+            d["unit"] = "0.1 Hz"
+            d["text"] = "CTCSS %s Hz" % tenths(v)
+        else:
+            t = dcs_digits(v)
+            if t is None:
+                d["marks"] = ["not_known"]
+            else:
+                d["text"] = ("DCS %s" if k == 2 else "DCS inverted %s") % t
+        return d
+    if kind == "dcs":
+        if n <= 0o777:
+            return {"value": n, "text": "%03o" % n}
+        return {"value": n, "marks": ["not_known"]}
+    if kind == "ctcss":
+        return {"value": n, "unit": "0.1 Hz", "text": "%s Hz" % tenths(n)}
+    if kind == "revert":
+        if n == 0:
+            return {"value": 0, "label": "none"}
+        if n == 0xFFFF:
+            return {"value": n, "label": "this channel"}
+        return {"value": n, "marks": ["not_resolved"]}
+    raise AssertionError(kind)
+
+
+def field_doc_new(f, rec, hidden):
+    name, off, width, mask, ty, rep, values, closed, status, files = f
+    d = {"name": name, "offset": off, "length": width, "status": status}
+    if mask:
+        d["mask"] = mask
+    if off + width > len(rec):
+        d["absent"] = True
+        return d
+    b = rec[off:off + width]
+    if hidden:
+        d["value"] = REDACTED
+        return d
+    d.update(decode_new(f, b))
+    return d
+
+
+
+def test_values(f):
+    """The stored numbers that a sample gives a field: each listed value, the ends of each range and one past it."""
+    name, off, width, mask, ty, rep, values, closed, status, files = f
+    top = (1 << (bin(mask).count("1") if mask else 8 * width)) - 1
+    k = rep[0]
+    keep = lambda xs: [x for x in xs if 0 <= x <= top]
+    if k == "plain":
+        v = list(values)
+        return keep(v + [max(v) + 1]) if v and closed else keep([0, 1, top])
+    if k == "range":
+        return keep([rep[1], rep[2], rep[2] + 1, rep[1] - 1])
+    if k == "timeout":
+        return keep([0, 1, 3, top])
+    if k == "negative":
+        return keep([rep[1], rep[2], rep[1] - 1, rep[2] + 1, 100])
+    if k == "step":
+        return keep([rep[1], rep[2], rep[2] + rep[3], rep[1] + 1, rep[1] + rep[3]])
+    if k == "oneof":
+        return keep(rep[1] + [0, rep[1][-1] + 1])
+    if k == "freq":
+        return [438500000, 0, 0xFFFFFFFF, 145000000]
+    if k == "atone":
+        return [(1 << 14) | 885, (2 << 14) | 754, (3 << 14) | 754, (2 << 14) | 758, (2 << 14) | 1000, 0, 0xFFFF,
+                (1 << 14) | 670]
+    if k == "dcs":
+        return [0x039, 0x1FF, 0x200, 0xFFF, 0]
+    if k == "ctcss":
+        return [885, 0, 0xFFFF, 670]
+    if k == "target":
+        return [0, 3, 255 if top == 255 else 40000]
+    if k == "revert":
+        return [0, 0xFFFF, 5, 1]
+    if k == "contact":
+        return [0, 1, 3, 6, 7, 20, 2, 5]
+    raise AssertionError(k)
+
+
+def field_record(tag, nid, i, rl, name, vals):
+    """A record of random bytes where every declared field holds its value from vals (a number, or for a phone number
+    its 17 bytes) and the bits that no field holds stay random."""
+    rec = bytearray(rand_bytes("%s/%d/%d" % (tag, nid, i), rl))
+    for f in NEW_FIELDS[nid]:
+        fname, off, width, mask, ty, rep, values, closed, status, files = f
+        if ty == "phone":
+            rec[off:off + width] = vals[fname]
+            continue
+        cover = mask or ((1 << (8 * width)) - 1)
+        shift = (mask & -mask).bit_length() - 1 if mask else 0
+        cur = int.from_bytes(rec[off:off + width], "little")
+        cur = (cur & ~cover) | ((vals[fname] << shift) & cover)
+        rec[off:off + width] = cur.to_bytes(width, "little")
+    rec[(0 if nid != 704 else 4):(0 if nid != 704 else 4) + 32] = name_bytes(name)
+    return bytes(rec)
+
+
+def field_records(tag, nid, rl, count, names, special=None):
+    """count records that give every field each of its test values in turn."""
+    out = {}
+    for i in range(count):
+        vals = {}
+        for f in NEW_FIELDS[nid]:
+            if f[4] != "phone":
+                tv = test_values(f)
+                vals[f[0]] = tv[i % len(tv)]
+        vals.update((special or {}).get(i, {}))
+        out[i] = field_record(tag, nid, i, rl, names[i], vals)
+    return out
+
+
 def find_node(lay, nid):
     for m in lay["modules"]:
         for nl in m["nodes"]:
@@ -451,11 +810,31 @@ def expected_tables(lay, hidden_nodes=(), reveal=False):
         nl = find_node(lay, nid)
         return (nl["nd"]["live"] or [], nl["info"]["records"]) if nl else ([], [])
 
+    def contact_target(slot):
+        live, recs = node_info(704)
+        phys = slot - 1
+        if slot < 1 or phys not in live or phys >= len(recs):
+            return None
+        return {"table": "contacts", "position": live.index(phys) + 1, "index": phys,
+                "name": field_doc(("name", 4, "name", "confirmed", None, False), recs[phys], hid(704))}
+
+    def entry_fields(nid, off, rec):
+        docs = [field_doc(("name", off, "name", "confirmed", None, False), rec, hid(nid))]
+        for f in NEW_FIELDS[nid]:
+            d = field_doc_new(f, rec, hid(nid))
+            if f[5][0] == "contact" and "value" in d and d["value"] != REDACTED and d["value"] != 0:
+                t = contact_target(d["value"])
+                if t:
+                    d["target"] = t
+                else:
+                    d["not_resolved"] = True
+            docs.append(d)
+        return docs
+
     out = {}
     for nid, (off, key) in SIMPLE.items():
         live, recs = node_info(nid)
-        out[key] = [{"position": j, "index": p, "fields": [field_doc(("name", off, "name", "confirmed", None, False),
-                                                                      recs[p], hid(nid))]}
+        out[key] = [{"position": j, "index": p, "fields": entry_fields(nid, off, recs[p])}
                     for j, p in enumerate(live, 1) if p < len(recs)]
     live36, recs36 = node_info(36)
     live35, recs35 = node_info(35)
@@ -1016,6 +1395,55 @@ def build():
             dict(live=[0], recs={0: zone_rec(t, 0, "Zone A", 1, 1, 0, 0)}),
             [list_rec(t, 0, 1, 1, 10, 20, member_entries([(1, 0)]))]),
         113)
+    # the fields of the request's tables: every field at each of its test values
+    t = "f1"
+    digits = [(i * 7 + 3) % 10 for i in range(16)]
+    phones = {0: (0, []), 1: (1, [7]), 2: (16, list(range(1, 10)) + [0, 9, 8, 7, 6, 5, 4]), 3: (17, digits),
+              4: (3, [1, 10, 3]), 5: (2, [4, 2]), 6: (0, [])}
+
+    def phone_bytes(n, d):
+        return bytes([n]) + bytes(d) + bytes(digits[len(d):])
+
+    c_special = {i: {"phone_number": phone_bytes(*phones[i])} for i in range(5)}
+    d_names = ["Digital %d" % i for i in range(9)]
+    n38 = field_records(t, 38, 120, 9, d_names)
+    n38[9] = b"\xff" * 120
+    n39 = field_records(t, 39, 100, 8, ["Analog %d" % i for i in range(8)])
+    n39[8] = b"\xff" * 100
+    n704 = field_records(t, 704, 160, 5, ["Contact %d" % i for i in range(5)], c_special)
+    n704[5] = field_record(t, 704, 5, 160, "Stale Contact", dict(
+        {f[0]: 1 for f in F704 if f[4] != "phone"}, phone_number=phone_bytes(*phones[5])))
+    n704[6] = b"\x00" * 160
+    n704[7] = b"\xff" * 160
+    table_image(
+        "dir_fields_basic.sample",
+        "every field of the channels and the contacts at each of its test values; a live, a stale, an empty and an all-ones contact",
+        table_nodes(t, dict(live=list(range(10)), recs=n38), dict(live=list(range(9)), recs=n39),
+                    dict(live=[0, 1, 2, 3, 4], recs=n704),
+                    dict(live=[0], recs={0: zone_rec(t, 0, "Zone F", 1, 1, 0, 0)}),
+                    [list_rec(t, 0, 1, 1, 10, 20, member_entries([(1, 0)]))]),
+        seed=130)
+    t = "f2"
+    n38 = field_records(t, 38, 120, 2, ["Unlisted A", "Unlisted B"])
+    n38[0] = field_record(t, 38, 0, 120, "Unlisted A", dict(
+        {f[0]: test_values(f)[0] for f in F38 if f[4] != "phone"}, transmit_contact=1))
+    table_image(
+        "dir_fields_unlisted.sample",
+        "a transmit contact names a slot of a contacts node that has no live count",
+        table_nodes(t, dict(live=[0, 1], recs=n38), dict(live=[0], recs={0: channel_rec(t, 39, 0, 100, "Analog A")}),
+                    dict(live=None, recs={0: contact_rec(t, 0, "Unlisted One"), 1: contact_rec(t, 1, "Unlisted Two")}),
+                    dict(live=[0], recs={0: zone_rec(t, 0, "Zone F", 1, 1, 0, 0)}),
+                    [list_rec(t, 0, 1, 1, 10, 20, member_entries([(1, 0)]))]),
+        seed=131)
+    show_table("show_fields_basic.sample", "the fields of dir_fields_basic in the variant of three modules",
+               table_nodes("f3", dict(live=list(range(10)), recs={
+                   **field_records("f3", 38, 120, 9, d_names), 9: b"\xff" * 120}),
+                   dict(live=[0, 1], recs=field_records("f3", 39, 100, 2, ["Analog 0", "Analog 1"])),
+                   dict(live=[0, 1, 2, 3, 4], recs=field_records("f3", 704, 160, 5, ["Contact %d" % i for i in range(5)],
+                                                                 c_special)),
+                   dict(live=[0], recs={0: zone_rec("f3", 0, "Zone F", 1, 1, 0, 0)}),
+                   [list_rec("f3", 0, 1, 1, 10, 20, member_entries([(1, 0)]))]),
+               132)
     show_layout("show_older.sample", "older_family", "the older family in the variant of three modules",
                 deciding("older_family", "sh1"), 114)
     show_layout("show_unknown.sample", "not_known", "a deciding node is absent, in the variant of three modules",

@@ -254,16 +254,19 @@ const FIELDS: [FieldDecl; 3] = [
         name: "a",
         offset: 0,
         len: 8,
+        mask: 0,
     },
     FieldDecl {
         name: "b",
         offset: 64,
         len: 8,
+        mask: 0,
     },
     FieldDecl {
         name: "c",
         offset: 76,
         len: 8,
+        mask: 0,
     },
 ];
 
@@ -318,39 +321,26 @@ fn declared_fields_and_unknown_bytes_give_back_every_record() {
                         name: "x",
                         offset: 1,
                         len: 5,
+                        mask: 0,
                     },
                     FieldDecl {
                         name: "y",
                         offset: len / 2,
                         len: 4,
+                        mask: 0,
                     },
                     FieldDecl {
                         name: "z",
                         offset: len.saturating_sub(3),
                         len: 6,
+                        mask: 0,
                     },
                 ];
                 for fields in [own, &synthetic[..]] {
                     let d = decode_record(fields, r.bytes);
-                    let mut back = vec![None; len];
-                    for f in d
-                        .fields
-                        .iter()
-                        .filter_map(|f| f.value.map(|v| (f.offset, v)))
-                    {
-                        for (i, b) in f.1.iter().enumerate() {
-                            assert!(back[f.0 + i].replace(*b).is_none(), "overlap");
-                        }
-                    }
-                    for s in &d.unknown {
-                        for i in s.offset..s.offset + s.len {
-                            assert!(back[i].replace(r.bytes[i]).is_none(), "overlap");
-                        }
-                    }
-                    assert_eq!(
-                        back.into_iter().map(Option::unwrap).collect::<Vec<_>>(),
-                        r.bytes
-                    );
+                    let (back, parts) = put_back(&d, r.bytes);
+                    assert_eq!(back, r.bytes);
+                    assert!(parts.iter().all(|&p| p <= 1), "overlap");
                     if fields.is_empty() {
                         assert_eq!(d.unknown.len(), 1);
                         assert_eq!((d.unknown[0].offset, d.unknown[0].len), (0, len));

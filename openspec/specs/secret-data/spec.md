@@ -168,7 +168,7 @@ Tests: `local_output_shows_unknown_bytes_outside_the_ranges_and_loses_no_byte`, 
 #### Scenario: Unknown bytes
 - **WHEN** an image is output for local use with the default options
 - **THEN** the unknown bytes outside every range, and outside the data of the five nodes of the tables, are shown with their content, and each byte of the header and of the node data is covered once
-- **AND** the unknown bytes in the data of the five nodes of the first family show the marker with their place and length
+- **AND** the unknown bytes in the data of the five nodes of the first family show the marker with their place and length, and their unknown bits show the marker with their offset and mask
 
 Tests of this scenario: `the_bytes_with_no_known_meaning_are_hidden_and_come_back_with_reveal`, `the_undecoded_bytes_of_each_of_the_five_nodes_are_hidden_also_outside_a_whole_record`
 

@@ -367,6 +367,2191 @@
    "source": [
     "vendor-file"
    ]
+  },
+  {
+   "key": "first_family.node_38.receive_only",
+   "record": "first_family.node_38",
+   "offset": 33,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.power",
+   "record": "first_family.node_38",
+   "offset": 33,
+   "size": 1,
+   "mask": "0x06",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.channel_spacing",
+   "record": "first_family.node_38",
+   "offset": 33,
+   "size": 1,
+   "mask": "0x18",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.ip_transit",
+   "record": "first_family.node_38",
+   "offset": 33,
+   "size": 1,
+   "mask": "0x20",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.ip_transit_slot",
+   "record": "first_family.node_38",
+   "offset": 33,
+   "size": 1,
+   "mask": "0xC0",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.receive_frequency",
+   "record": "first_family.node_38",
+   "offset": 36,
+   "size": 4,
+   "type": "u32le",
+   "kind": "decoded",
+   "unit": "Hz",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.transmit_frequency",
+   "record": "first_family.node_38",
+   "offset": 40,
+   "size": 4,
+   "type": "u32le",
+   "kind": "decoded",
+   "unit": "Hz",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.transmit_admit",
+   "record": "first_family.node_38",
+   "offset": 44,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.transmit_timeout",
+   "record": "first_family.node_38",
+   "offset": 45,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "scale": 5,
+   "zero_value": "no limit",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.timeout_pre_alert",
+   "record": "first_family.node_38",
+   "offset": 46,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 0,
+    "max": 10
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.timeout_rekey",
+   "record": "first_family.node_38",
+   "offset": 47,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 0,
+    "max": 60
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.timeout_reset",
+   "record": "first_family.node_38",
+   "offset": 48,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 0,
+    "max": 255
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.colour_code",
+   "record": "first_family.node_38",
+   "offset": 49,
+   "size": 1,
+   "mask": "0x0F",
+   "type": "bits",
+   "kind": "decoded",
+   "range": {
+    "min": 0,
+    "max": 15
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.private_call_confirmed",
+   "record": "first_family.node_38",
+   "offset": 49,
+   "size": 1,
+   "mask": "0x10",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.priority_interrupt_encode",
+   "record": "first_family.node_38",
+   "offset": 49,
+   "size": 1,
+   "mask": "0x20",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.priority_interrupt_decode",
+   "record": "first_family.node_38",
+   "offset": 49,
+   "size": 1,
+   "mask": "0x40",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.priority_interrupt_reliable",
+   "record": "first_family.node_38",
+   "offset": 49,
+   "size": 1,
+   "mask": "0x80",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.transmit_contact",
+   "record": "first_family.node_38",
+   "offset": 50,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.receive_group",
+   "record": "first_family.node_38",
+   "offset": 52,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.emergency_system",
+   "record": "first_family.node_38",
+   "offset": 54,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.emergency_alarm_indication",
+   "record": "first_family.node_38",
+   "offset": 55,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.emergency_alarm_acknowledge",
+   "record": "first_family.node_38",
+   "offset": 55,
+   "size": 1,
+   "mask": "0x02",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.emergency_call_indication",
+   "record": "first_family.node_38",
+   "offset": 55,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.option_board_encryption",
+   "record": "first_family.node_38",
+   "offset": 55,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.list",
+   "record": "first_family.node_38",
+   "offset": 56,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.auto_start_scan",
+   "record": "first_family.node_38",
+   "offset": 57,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.talk_around",
+   "record": "first_family.node_38",
+   "offset": 57,
+   "size": 1,
+   "mask": "0x02",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.whisper",
+   "record": "first_family.node_38",
+   "offset": 57,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.beat_shift",
+   "record": "first_family.node_38",
+   "offset": 57,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.radio_registration",
+   "record": "first_family.node_38",
+   "offset": 57,
+   "size": 1,
+   "mask": "0x10",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.ip_multi_site",
+   "record": "first_family.node_38",
+   "offset": 57,
+   "size": 1,
+   "mask": "0x20",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.audio_in_remote_monitor",
+   "record": "first_family.node_38",
+   "offset": 57,
+   "size": 1,
+   "mask": "0x80",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.duplex_flag",
+   "record": "first_family.node_38",
+   "offset": 57,
+   "size": 1,
+   "mask": "0x40",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot",
+   "record": "first_family.node_38",
+   "offset": 58,
+   "size": 1,
+   "mask": "0x03",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.auto_start_roam",
+   "record": "first_family.node_38",
+   "offset": 58,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.quick_location",
+   "record": "first_family.node_38",
+   "offset": 58,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.vox",
+   "record": "first_family.node_38",
+   "offset": 58,
+   "size": 1,
+   "mask": "0x40",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.list_kind",
+   "record": "first_family.node_38",
+   "offset": 58,
+   "size": 1,
+   "mask": "0x30",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.duplex_copy",
+   "record": "first_family.node_38",
+   "offset": 59,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.encryption",
+   "record": "first_family.node_38",
+   "offset": 60,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.encryption_type",
+   "record": "first_family.node_38",
+   "offset": 60,
+   "size": 1,
+   "mask": "0x02",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.single_frequency_repeater",
+   "record": "first_family.node_38",
+   "offset": 60,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.single_frequency_repeater_auto",
+   "record": "first_family.node_38",
+   "offset": 60,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.single_frequency_repeater_mode",
+   "record": "first_family.node_38",
+   "offset": 60,
+   "size": 1,
+   "mask": "0x30",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.encryption_random_key",
+   "record": "first_family.node_38",
+   "offset": 60,
+   "size": 1,
+   "mask": "0x40",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.encryption_multi_key_receive",
+   "record": "first_family.node_38",
+   "offset": 60,
+   "size": 1,
+   "mask": "0x80",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.location_revert_channel",
+   "record": "first_family.node_38",
+   "offset": 62,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.digital_ip_multi_site",
+   "record": "first_family.node_38",
+   "offset": 64,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.in_call_transmit_admit",
+   "record": "first_family.node_38",
+   "offset": 65,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.phone_system",
+   "record": "first_family.node_38",
+   "offset": 66,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.pseudo_trunk_transmit_slot",
+   "record": "first_family.node_38",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x03",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.enhanced_channel_access",
+   "record": "first_family.node_38",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.direct_mode_two_slots",
+   "record": "first_family.node_38",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.per_channel_output",
+   "record": "first_family.node_38",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x40",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.memory_card",
+   "record": "first_family.node_38",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x80",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.timing_leader",
+   "record": "first_family.node_38",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x30",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot1_encryption",
+   "record": "first_family.node_38",
+   "offset": 68,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot1_encryption_type",
+   "record": "first_family.node_38",
+   "offset": 68,
+   "size": 1,
+   "mask": "0x02",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot1_multi_key_receive",
+   "record": "first_family.node_38",
+   "offset": 68,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot2_encryption",
+   "record": "first_family.node_38",
+   "offset": 70,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot2_encryption_type",
+   "record": "first_family.node_38",
+   "offset": 70,
+   "size": 1,
+   "mask": "0x02",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot2_multi_key_receive",
+   "record": "first_family.node_38",
+   "offset": 70,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.registration_revert_channel",
+   "record": "first_family.node_38",
+   "offset": 72,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.rssi_threshold",
+   "record": "first_family.node_38",
+   "offset": 74,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "dBm",
+   "scale": -1,
+   "range": {
+    "min": -124,
+    "max": -80
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.access_protection",
+   "record": "first_family.node_38",
+   "offset": 75,
+   "size": 1,
+   "mask": "0x07",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.receive_encrypted_only",
+   "record": "first_family.node_38",
+   "offset": 75,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.auto_talk_around",
+   "record": "first_family.node_38",
+   "offset": 75,
+   "size": 1,
+   "mask": "0x10",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.location_report_slot",
+   "record": "first_family.node_38",
+   "offset": 75,
+   "size": 1,
+   "mask": "0x60",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.battery_revert_channel",
+   "record": "first_family.node_38",
+   "offset": 78,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_receive",
+   "record": "first_family.node_38",
+   "offset": 80,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_receive_tone_kind",
+   "record": "first_family.node_38",
+   "offset": 80,
+   "size": 1,
+   "mask": "0x06",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_transmit_tone_kind",
+   "record": "first_family.node_38",
+   "offset": 80,
+   "size": 1,
+   "mask": "0x18",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_channel_spacing",
+   "record": "first_family.node_38",
+   "offset": 80,
+   "size": 1,
+   "mask": "0x60",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_squelch_level",
+   "record": "first_family.node_38",
+   "offset": 80,
+   "size": 1,
+   "mask": "0x80",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_receive_dcs",
+   "record": "first_family.node_38",
+   "offset": 82,
+   "size": 2,
+   "mask": "0x0FFF",
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_tail_revert",
+   "record": "first_family.node_38",
+   "offset": 83,
+   "size": 1,
+   "mask": "0x10",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_emphasis",
+   "record": "first_family.node_38",
+   "offset": 83,
+   "size": 1,
+   "mask": "0x20",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_scrambler",
+   "record": "first_family.node_38",
+   "offset": 83,
+   "size": 1,
+   "mask": "0x40",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_squelch_mode",
+   "record": "first_family.node_38",
+   "offset": 83,
+   "size": 1,
+   "mask": "0x80",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_receive_ctcss",
+   "record": "first_family.node_38",
+   "offset": 84,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "unit": "0.1 Hz",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_auto_reset_mode",
+   "record": "first_family.node_38",
+   "offset": 86,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_auto_reset_time",
+   "record": "first_family.node_38",
+   "offset": 87,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 1,
+    "max": 255
+   },
+   "evidence": "E",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_tail_revert_angle",
+   "record": "first_family.node_38",
+   "offset": 88,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_compandor",
+   "record": "first_family.node_38",
+   "offset": 88,
+   "size": 1,
+   "mask": "0x02",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_flat_audio",
+   "record": "first_family.node_38",
+   "offset": 88,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_transmit_mode",
+   "record": "first_family.node_38",
+   "offset": 88,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_transmit_admit",
+   "record": "first_family.node_38",
+   "offset": 89,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_transmit_dcs",
+   "record": "first_family.node_38",
+   "offset": 90,
+   "size": 2,
+   "mask": "0x0FFF",
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_transmit_ctcss",
+   "record": "first_family.node_38",
+   "offset": 92,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "unit": "0.1 Hz",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_38.mixed_rssi_threshold",
+   "record": "first_family.node_38",
+   "offset": 94,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "dBm",
+   "scale": -1,
+   "range": {
+    "min": -124,
+    "max": -80
+   },
+   "evidence": "E",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot1_enhanced_data",
+   "record": "first_family.node_38",
+   "offset": 96,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot2_enhanced_data",
+   "record": "first_family.node_38",
+   "offset": 96,
+   "size": 1,
+   "mask": "0x02",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot1_enhanced_data_compatible",
+   "record": "first_family.node_38",
+   "offset": 96,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot2_enhanced_data_compatible",
+   "record": "first_family.node_38",
+   "offset": 96,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot1_report_interval",
+   "record": "first_family.node_38",
+   "offset": 98,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 3,
+    "max": 1200
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot1_report_step",
+   "record": "first_family.node_38",
+   "offset": 100,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "unit": "ms",
+   "range": {
+    "min": 120,
+    "max": 1860,
+    "step": 60
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot1_channel_load",
+   "record": "first_family.node_38",
+   "offset": 102,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "percent",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot2_report_interval",
+   "record": "first_family.node_38",
+   "offset": 104,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 3,
+    "max": 1200
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot2_report_step",
+   "record": "first_family.node_38",
+   "offset": 106,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "unit": "ms",
+   "range": {
+    "min": 120,
+    "max": 1860,
+    "step": 60
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot2_channel_load",
+   "record": "first_family.node_38",
+   "offset": 108,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "percent",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot1_max_report_order",
+   "record": "first_family.node_38",
+   "offset": 112,
+   "size": 4,
+   "type": "u32le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_38.slot2_max_report_order",
+   "record": "first_family.node_38",
+   "offset": 116,
+   "size": 4,
+   "type": "u32le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.receive_only",
+   "record": "first_family.node_39",
+   "offset": 33,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.power",
+   "record": "first_family.node_39",
+   "offset": 33,
+   "size": 1,
+   "mask": "0x06",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.channel_spacing",
+   "record": "first_family.node_39",
+   "offset": 33,
+   "size": 1,
+   "mask": "0x18",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.receive_frequency",
+   "record": "first_family.node_39",
+   "offset": 36,
+   "size": 4,
+   "type": "u32le",
+   "kind": "decoded",
+   "unit": "Hz",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.transmit_frequency",
+   "record": "first_family.node_39",
+   "offset": 40,
+   "size": 4,
+   "type": "u32le",
+   "kind": "decoded",
+   "unit": "Hz",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.receive_tone",
+   "record": "first_family.node_39",
+   "offset": 44,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.transmit_tone",
+   "record": "first_family.node_39",
+   "offset": 46,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.receive_squelch",
+   "record": "first_family.node_39",
+   "offset": 48,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.monitor_squelch",
+   "record": "first_family.node_39",
+   "offset": 49,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.channel_change_squelch",
+   "record": "first_family.node_39",
+   "offset": 50,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.forced_monitor",
+   "record": "first_family.node_39",
+   "offset": 51,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.squelch_level",
+   "record": "first_family.node_39",
+   "offset": 52,
+   "size": 1,
+   "mask": "0x03",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.transmit_admit",
+   "record": "first_family.node_39",
+   "offset": 53,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.transmit_timeout",
+   "record": "first_family.node_39",
+   "offset": 54,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "scale": 5,
+   "zero_value": "no limit",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.timeout_pre_alert",
+   "record": "first_family.node_39",
+   "offset": 55,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 0,
+    "max": 10
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.timeout_rekey",
+   "record": "first_family.node_39",
+   "offset": 56,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 0,
+    "max": 60
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.timeout_reset",
+   "record": "first_family.node_39",
+   "offset": 57,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 0,
+    "max": 255
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.auto_reset_mode",
+   "record": "first_family.node_39",
+   "offset": 58,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.auto_reset_time",
+   "record": "first_family.node_39",
+   "offset": 59,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 1,
+    "max": 255
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.call_answer_time",
+   "record": "first_family.node_39",
+   "offset": 60,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 1,
+    "max": 255
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.signalling",
+   "record": "first_family.node_39",
+   "offset": 61,
+   "size": 1,
+   "mask": "0x0F",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.receive_signalling_system",
+   "record": "first_family.node_39",
+   "offset": 62,
+   "size": 1,
+   "mask": "0x07",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.transmit_signalling_system",
+   "record": "first_family.node_39",
+   "offset": 62,
+   "size": 1,
+   "mask": "0x38",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.emergency_system_position",
+   "record": "first_family.node_39",
+   "offset": 63,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.emergency_alarm_indication",
+   "record": "first_family.node_39",
+   "offset": 64,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.emergency_alarm_acknowledge",
+   "record": "first_family.node_39",
+   "offset": 64,
+   "size": 1,
+   "mask": "0x02",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.emergency_call_indication",
+   "record": "first_family.node_39",
+   "offset": 64,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.option_board_encryption",
+   "record": "first_family.node_39",
+   "offset": 64,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.scan_list",
+   "record": "first_family.node_39",
+   "offset": 65,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.auto_start_scan",
+   "record": "first_family.node_39",
+   "offset": 66,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.talk_around",
+   "record": "first_family.node_39",
+   "offset": 66,
+   "size": 1,
+   "mask": "0x02",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.whisper",
+   "record": "first_family.node_39",
+   "offset": 66,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.beat_shift",
+   "record": "first_family.node_39",
+   "offset": 66,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.emphasis",
+   "record": "first_family.node_39",
+   "offset": 66,
+   "size": 1,
+   "mask": "0x10",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.compandor",
+   "record": "first_family.node_39",
+   "offset": 66,
+   "size": 1,
+   "mask": "0x20",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.scrambler",
+   "record": "first_family.node_39",
+   "offset": 66,
+   "size": 1,
+   "mask": "0x40",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.duplex_flag",
+   "record": "first_family.node_39",
+   "offset": 66,
+   "size": 1,
+   "mask": "0x80",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.duplex_copy",
+   "record": "first_family.node_39",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.tail_revert_angle",
+   "record": "first_family.node_39",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x02",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.flat_audio",
+   "record": "first_family.node_39",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x04",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.analog_speaker",
+   "record": "first_family.node_39",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x20",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.tone_required_for_data",
+   "record": "first_family.node_39",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x40",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.vox",
+   "record": "first_family.node_39",
+   "offset": 67,
+   "size": 1,
+   "mask": "0x80",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.repeat_path",
+   "record": "first_family.node_39",
+   "offset": 68,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.multiple_tones",
+   "record": "first_family.node_39",
+   "offset": 69,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.tail_revert",
+   "record": "first_family.node_39",
+   "offset": 69,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.per_channel_output",
+   "record": "first_family.node_39",
+   "offset": 69,
+   "size": 1,
+   "mask": "0x10",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.carrier_sync",
+   "record": "first_family.node_39",
+   "offset": 69,
+   "size": 1,
+   "mask": "0x20",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.ip_multi_site",
+   "record": "first_family.node_39",
+   "offset": 69,
+   "size": 1,
+   "mask": "0x40",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.admit_not_used_in_auto_reset",
+   "record": "first_family.node_39",
+   "offset": 71,
+   "size": 1,
+   "mask": "0x01",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.phone_system",
+   "record": "first_family.node_39",
+   "offset": 72,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_39.service_type",
+   "record": "first_family.node_39",
+   "offset": 73,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.rssi_threshold",
+   "record": "first_family.node_39",
+   "offset": 74,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "dBm",
+   "scale": -1,
+   "range": {
+    "min": -124,
+    "max": -80
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_39.transmit_to_receive_delay",
+   "record": "first_family.node_39",
+   "offset": 75,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "unit": "s",
+   "range": {
+    "min": 0,
+    "max": 50
+   },
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_704.previous",
+   "record": "first_family.node_704",
+   "offset": 0,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_704.next",
+   "record": "first_family.node_704",
+   "offset": 2,
+   "size": 2,
+   "type": "u16le",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_704.call_type",
+   "record": "first_family.node_704",
+   "offset": 36,
+   "size": 1,
+   "type": "u8",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_704.phone_number_present",
+   "record": "first_family.node_704",
+   "offset": 37,
+   "size": 1,
+   "mask": "0x08",
+   "type": "bits",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
+  },
+  {
+   "key": "first_family.node_704.call_id",
+   "record": "first_family.node_704",
+   "offset": 40,
+   "size": 4,
+   "type": "u32le",
+   "kind": "decoded",
+   "evidence": "C",
+   "source": [
+    "vendor-program"
+   ]
+  },
+  {
+   "key": "first_family.node_704.phone_number",
+   "record": "first_family.node_704",
+   "offset": 47,
+   "size": 17,
+   "type": "bytes",
+   "kind": "decoded",
+   "evidence": "E",
+   "source": [
+    "vendor-program",
+    "vendor-file"
+   ]
   }
  ]
 }

@@ -291,46 +291,116 @@ fn walk_item(out: &mut String, indent: usize, key: &str, v: &Value) {
     }
 }
 
-/// The sum of `length` over the entries of `list` that `pick` accepts.
-fn sum_lengths(list: Option<&Value>, pick: impl Fn(&Value) -> bool) -> u64 {
-    list.and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter(|e| pick(e))
-                .filter_map(|e| e.get("length").and_then(Value::as_u64))
-                .sum()
-        })
-        .unwrap_or(0)
-}
-
 fn unknown_hidden(e: &Value) -> bool {
     e.get("unknown_hex").is_some_and(is_marker)
 }
 
-fn field_hidden(e: &Value) -> bool {
-    e.get("hex").is_some_and(is_marker)
+fn num(e: &Value, key: &str) -> usize {
+    e.get(key)
+        .and_then(Value::as_u64)
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap_or(0)
 }
 
-/// The counts of the unknown and the hidden bytes of a node, summed over its records and its bytes outside them.
-fn node_counts(node: &Value) -> (u64, u64) {
-    let (mut unknown, mut hidden) = (0, 0);
-    let mut lists: Vec<Option<&Value>> = Vec::new();
-    let mut field_lists: Vec<Option<&Value>> = Vec::new();
-    if let Some(records) = node.get("records").and_then(Value::as_array) {
-        for r in records {
-            lists.push(r.get("unknown"));
-            field_lists.push(r.get("fields"));
+/// What a byte of a node is: not counted yet, decoded, unknown (also with only some unknown bits), or hidden. A
+/// byte that is both decoded and hidden is hidden, and one with unknown bits is not decoded.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Byte {
+    Free,
+    Decoded,
+    Unknown,
+    Hidden,
+}
+
+fn mark(bytes: &mut [Byte], offset: usize, length: usize, to: Byte) {
+    for b in bytes.iter_mut().skip(offset).take(length) {
+        *b = (*b).max(to);
+    }
+}
+
+/// The counts of the decoded, the unknown and the hidden bytes of a node, summed over its records and its bytes
+/// outside them. Each byte counts once, also when several fields share it.
+fn node_counts(node: &Value) -> (u64, u64, u64) {
+    let mut total = [0u64; 3];
+    let mut count = |bytes: &[Byte]| {
+        for b in bytes {
+            match b {
+                Byte::Decoded => total[0] += 1,
+                Byte::Unknown => total[1] += 1,
+                Byte::Hidden => total[2] += 1,
+                Byte::Free => {}
+            }
         }
+    };
+    let entries = |bytes: &mut [Byte], list: Option<&Value>| {
+        for e in list.and_then(Value::as_array).into_iter().flatten() {
+            let to = if unknown_hidden(e) {
+                Byte::Hidden
+            } else {
+                Byte::Unknown
+            };
+            mark(bytes, num(e, "offset"), num(e, "length"), to);
+        }
+    };
+    for r in node
+        .get("records")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let mut bytes = vec![Byte::Free; num(r, "length")];
+        for f in r
+            .get("fields")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if f.get("absent").is_some() {
+                continue;
+            }
+            let at = num(f, "offset");
+            let width = num(f, "length");
+            if f.get("hex").is_some_and(is_marker) {
+                mark(&mut bytes, at, width, Byte::Hidden);
+                continue;
+            }
+            // a field with a stored form covers the bytes of that form; a phone number has fewer than its width, and
+            // the other bytes are its hidden tail
+            let own = match f.get("hex").and_then(Value::as_str) {
+                Some(h) => h.len() / 2,
+                None => width,
+            };
+            mark(&mut bytes, at, own, Byte::Decoded);
+            let tail = match f.get("tail_hex") {
+                Some(t) if is_marker(t) => Byte::Hidden,
+                _ => Byte::Unknown,
+            };
+            mark(&mut bytes, at + own, width.saturating_sub(own), tail);
+        }
+        entries(&mut bytes, r.get("unknown"));
+        for u in r
+            .get("unknown_bits")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            mark(&mut bytes, num(u, "offset"), 1, Byte::Unknown);
+        }
+        count(&bytes);
     }
-    lists.push(node.get("rest").and_then(|r| r.get("unknown")));
-    for l in lists {
-        unknown += sum_lengths(l, |e| !unknown_hidden(e));
-        hidden += sum_lengths(l, unknown_hidden);
+    if let Some(rest) = node.get("rest").and_then(|r| r.get("unknown")) {
+        let end = rest
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|e| num(e, "offset") + num(e, "length"))
+            .max()
+            .unwrap_or(0);
+        let mut bytes = vec![Byte::Free; end];
+        entries(&mut bytes, Some(rest));
+        count(&bytes);
     }
-    for l in field_lists {
-        hidden += sum_lengths(l, field_hidden);
-    }
-    (unknown, hidden)
+    (total[0], total[1], total[2])
 }
 
 fn nodes_text(out: &mut String, modules: &Value) {
@@ -346,13 +416,13 @@ fn nodes_text(out: &mut String, modules: &Value) {
             .into_iter()
             .flatten()
         {
-            let (unknown, hidden) = node_counts(n);
+            let (decoded, unknown, hidden) = node_counts(n);
             let num = |k: &str| inline(k, n.get(k).unwrap_or(&Value::Null), 0).unwrap_or_default();
             put(
                 out,
                 2,
                 &format!(
-                    "module {module} node {}: records={} data_length={} unknown={unknown} hidden={hidden}",
+                    "module {module} node {}: records={} data_length={} decoded={decoded} unknown={unknown} hidden={hidden}",
                     num("node"),
                     num("record_count"),
                     num("data_length"),
