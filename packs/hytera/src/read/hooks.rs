@@ -143,3 +143,52 @@ fn enter_request() -> Vec<u8> {
 fn leave_request() -> Vec<u8> {
     data_request(0x01C6, &[0])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::{block_request, gate_check, inner_checksum, STREAM_LENGTH_BOUND};
+
+    /// An answer packet of the radio, with the checksums of the pack's own builders.
+    fn answer(opcode: u16, payload: &[u8], number: u16) -> Vec<u8> {
+        let op = opcode | 0x8000;
+        let mut inner = vec![0x02];
+        inner.extend(op.to_le_bytes());
+        inner.extend((payload.len() as u16).to_le_bytes());
+        inner.extend(payload);
+        inner.push(inner_checksum(op, payload));
+        inner.push(0x03);
+        let mut p = vec![0x7E, 4, 0, 0, 0x10, 0x20];
+        p.extend(number.to_be_bytes());
+        p.extend(((12 + inner.len()) as u16).to_be_bytes());
+        p.extend([0, 0]);
+        p.extend(inner);
+        let sum = crate::proto::outer_checksum(&p);
+        p[10..12].copy_from_slice(&sum.to_le_bytes());
+        p
+    }
+
+    // REQ-11
+    #[test]
+    fn the_size_bound_hook_names_the_session_bound_that_the_kit_narrows_to_the_announced_length() {
+        let hooks = ReadHooks::new();
+        let name = hooks.size_bound().expect("the hook names a session bound");
+        assert_eq!(name, STREAM_LENGTH_BOUND);
+        // the prepare answer announces a stream length of 3000 bytes
+        let _ = hooks.prepare_frame();
+        let mut payload = vec![0, 0];
+        payload.extend(3000u32.to_le_bytes());
+        payload.extend(4735u32.to_le_bytes());
+        let accepted = hooks
+            .prepare_answer(&answer(0x01D3, &payload, 1))
+            .expect("the prepare answer is good");
+        let announced = le32(&accepted, 2).expect("the answer holds the stream length");
+        assert_eq!(announced, 3000);
+        // the kit narrows the bound of that name to the announced length: the gate of that session
+        assert!(gate_check(0x0A11, &block_request(1500, 1500), Some(announced)).is_ok());
+        assert!(
+            gate_check(0x0A11, &block_request(1500, 1501), Some(announced)).is_err(),
+            "a block read that ends one byte after the announced length is refused"
+        );
+    }
+}

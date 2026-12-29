@@ -132,6 +132,8 @@ STDLIB_FIXED = {
 
 LISTED_MODEL = b'HP785-000G0000-MB00DC-Uv-0-G'   # 28 bytes: no zero byte in the model string
 UNLISTED_MODEL = b'HP785-SYN-A'
+PLANT_SERIAL = b'PLANTED-SERIAL-0042'
+PLANT_KEY = bytes.fromhex('c15a7e90b3d2f4a6e8091b2c3d4e5f60')
 
 
 # ---- a small range coder and LZMA encoder: lc 3, lp 0, pb 2 -------------------------------------------------------
@@ -476,6 +478,12 @@ def build():
     stream_pair('image_a', image_a, greedy_ops(image_a), 'first-family model, not listed')
     image_listed = with_model(base, LISTED_MODEL)
     stream_pair('image_listed', image_listed, greedy_ops(image_listed), 'listed model of 28 bytes, no zero byte')
+    # the same image with a planted serial number and a planted key, for the tests of the private values
+    image_planted = bytearray(image_a)
+    image_planted[0x20:0x20 + len(PLANT_SERIAL)] = PLANT_SERIAL
+    image_planted[0x80:0x80 + len(PLANT_KEY)] = PLANT_KEY
+    stream_pair('image_planted', bytes(image_planted), greedy_ops(bytes(image_planted)),
+                'image_a with a planted serial number and a planted key')
     image_table = image_a + b'\0'
     stream_pair('image_table', image_table, greedy_ops(image_table), 'one byte more than the module table gives')
     stream_pair('image_a_marker', image_a, greedy_ops(image_a), 'own encoder, with an end marker', marker=True)
@@ -493,6 +501,13 @@ def build():
     small = bytes(lcg(9, 64)) * 94
     ops = [('lit', b) for b in small[:64]] + [('match', 273, 64)] * 21 + [('match', 6000 - 64 - 273 * 21, 64)]
     stream_pair('cover_small_dict', small[:6000], ops, 'an image larger than its dictionary', dictionary=4096)
+
+    # a match distance over the dictionary size of the header: the standard library refuses the stream
+    over_ops = [('lit', b) for b in lcg(13, 5100)] + [('match', 100, 5000)]
+    over_stream = encode(over_ops, 4096)[0]
+    assert stdlib_decode(over_stream) is None, 'the standard library must refuse the stream of a distance over the dictionary'
+    add('far_over_dictionary.stream', over_stream,
+        'a match distance of 5 000 over the dictionary size of 4 096; the standard library refuses it')
 
     stream = files['cover_ops.stream']
     add('flips.json', (json.dumps({'stream': 'cover_ops.stream', 'flips': flips(stream, data)}, indent=0) + '\n').encode(),
