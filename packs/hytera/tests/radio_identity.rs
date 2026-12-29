@@ -375,10 +375,10 @@ fn the_status_comes_from_the_models_list_by_an_exact_compare() {
 
 // REQ-8
 #[test]
-fn the_pack_lists_one_model_as_unverified_and_every_other_is_unknown() {
+fn the_pack_lists_one_model_as_verified_and_every_other_is_unknown() {
     const LISTED: &str = "HP785-000G0000-MB00DC-Uv-0-G";
-    assert_eq!(model_status(LISTED), ModelStatus::Unverified);
-    assert_eq!(model_status(LISTED).name(), "unverified");
+    assert_eq!(model_status(LISTED), ModelStatus::Verified);
+    assert_eq!(model_status(LISTED).name(), "verified");
     let mut others: Vec<String> = FAMILY_PATTERNS
         .iter()
         .map(|p| p.prefix.to_string())

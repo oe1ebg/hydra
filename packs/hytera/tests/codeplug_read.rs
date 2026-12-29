@@ -295,15 +295,29 @@ fn the_status_and_the_family_decide_before_the_read() {
     );
     assert_eq!(rig.opcodes().len(), 6);
     assert_eq!(rig.fake.opened().len(), 1);
-    // a model of the list that is unverified: refused without the flag and read with it, and refused again after
-    let listed = || rig_for_listed();
-    let rig = listed();
-    assert!(rig.run(false, &dir, None).is_err());
-    let done = rig.run(true, &dir, None).unwrap();
+    // the verified model of the list: read without the flag, and the identity says verified
+    let done = rig_for_listed().run(false, &dir, None).unwrap();
     assert_eq!(done.image, file("image_listed.image"));
     assert_eq!(done.identity.model, MODEL_LISTED);
-    assert_eq!(done.identity.model_status.name(), "unverified");
-    assert!(rig_for_listed().run(false, &dir, None).is_err());
+    assert_eq!(done.identity.model_status.name(), "verified");
+    // a first-family text that differs in one character is unknown: refused without the flag (one open, no enter
+    // frame), and read with it
+    let other = MODEL_LISTED.replace("-G", "-H");
+    let changed = || rig_listed_stream(&other);
+    let refused = changed();
+    let e = refused.run(false, &dir, None).unwrap_err();
+    assert!(matches!(e, ReadError::Untested { .. }), "{e}");
+    let text = e.to_string();
+    assert!(
+        text.contains(&other)
+            && text.contains("unknown")
+            && text.contains("--allow-untested-model")
+    );
+    assert_eq!(refused.count(0x01C5), 0);
+    assert_eq!(refused.fake.opened().len(), 1);
+    // with the flag the status gate lets it pass: the read goes on and stops at the model text of the (listed) stream
+    let e = changed().run(true, &dir, None).unwrap_err();
+    assert!(matches!(e, ReadError::Read(_)), "{e}");
     // a family that is not known: refused also with the flag, no enter frame and no second open
     for model in ["XYZ-100", "HP78-1", ""] {
         let rig = rig_model_only(model);
@@ -321,6 +335,13 @@ fn the_status_and_the_family_decide_before_the_read() {
 fn rig_for_listed() -> Rig {
     rig(
         FakeRadio::with_stream(MODEL_LISTED, file("image_listed.stream")),
+        FIRST,
+    )
+}
+
+fn rig_listed_stream(model: &str) -> Rig {
+    rig(
+        FakeRadio::with_stream(model, file("image_listed.stream")),
         FIRST,
     )
 }

@@ -11,11 +11,11 @@ Source kinds of the facts about the packed stream ("radio" is recorded traffic o
 each of two models, "analysis" is analysis of the vendor software or the radio with nothing observed):
 
 - Properties byte 0x5D at offset 0: radio, both.
-- Dictionary size at offset 1: radio, one radio, unconfirmed.
+- Dictionary size at offset 1: radio, both; 4096 in every recorded read.
 - Size at offset 5 is the length of the unpacked image: radio, both. The image size in the prepare answer: radio, both
   (it equalled the size at offset 5 in every read).
-- Length at offset 9 is the length of the whole stream with its header: radio, one radio, unconfirmed, so a difference
-  gives only a warning.
+- Length at offset 9 is the length of the whole stream with its header: radio, both; the owner's session showed no
+  difference. A difference still gives only a warning.
 - First body byte 0: a rule of the LZMA1 format.
 - The last block ends exactly at the announced stream length: radio, one radio, unconfirmed.
 - Model text at 0x3C equals the identity answer: radio, one radio of each model, unconfirmed.
@@ -23,10 +23,16 @@ each of two models, "analysis" is analysis of the vendor software or the radio w
   lengths of both models.
 - Discard window of 50 ms: a design value.
 
-Three facts are unconfirmed: how a radio ends its packed stream (an inference: no padding); a second open without a USB
-reset (good five times on macOS with one radio, not known on other systems or radios); and that the read works without
-the two requests that H4.1 leaves out, 0x0A66 and 0x0201 with index 18 (an inference from analysis, because each recorded
-read sent them).
+How a radio ends its packed stream: radio, both. The stream has no end marker and no unused byte, and the final code
+value is 0.
+
+Results of the owner's session on 2026-12-29 (source kind: radio, one radio, macOS; the limit applies to each item):
+
+- A second open without a USB reset is good after another session and between identify and read in one command.
+- The read is good without the two requests that H4.1 leaves out, 0x0A66 and 0x0201 with index 18.
+- Two reads of an unchanged radio give the same image. A full read takes about 4 seconds.
+- Ctrl-C during the read: the leave frame was answered, no file stayed and the radio worked without a restart.
+- No offset 9 warning appeared.
 
 ## Requirements
 
@@ -40,9 +46,13 @@ Tests: `the_status_and_the_family_decide_before_the_read`, `only_first_family_te
 - **THEN** the run ends with an error that names the family, the fake USB records no enter frame and no second open
 
 ### Requirement: H6.2 Untested model
-A model with the status unverified or unknown SHALL be read only with the flag `--allow-untested-model`. The pack's public read function SHALL enforce this. The flag SHALL NOT be stored and SHALL have no effect on a family that is not known.
+A model with the status unverified or unknown SHALL be read only with the flag `--allow-untested-model`. The pack's public read function SHALL enforce this. A model with the status verified SHALL be read without the flag. The flag SHALL NOT be stored and SHALL have no effect on a family that is not known.
 
-Tests: `the_status_and_the_family_decide_before_the_read`
+Tests: `the_status_and_the_family_decide_before_the_read`, `the_verified_model_is_read_without_the_flag_and_a_changed_text_is_not`
+
+#### Scenario: Verified model
+- **WHEN** the model is the verified model of the pack's declaration and the flag is not given
+- **THEN** the read completes, gives the image, and the identity has the status verified
 
 #### Scenario: Without the flag
 - **WHEN** the model is unverified or unknown and the flag is not given

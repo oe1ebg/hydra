@@ -16,7 +16,9 @@ path = "src/main.rs"
 
 [dependencies]
 hydra-pack = { path = "../packs/hytera" }
+# The `usb` feature gives the system radio IO its packet opener; it must stay here, not in dev-dependencies.
 rigpack-cli.workspace = true
+rigpack-cli.features = ["usb"]
 rigpack-codec.workspace = true
 rigpack-io = { workspace = true, features = ["usb"] }
 serde_json = "1"
