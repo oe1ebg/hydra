@@ -8,7 +8,7 @@ use rigpack_io::{DriverError, IoError};
 use serde_json::{json, Value};
 
 use hydra_pack::identity::{Family, ModelStatus, RadioIdentity};
-use hydra_pack::layout::LayoutId;
+use hydra_pack::layout::{LayoutId, DECLARATIONS};
 
 /// The user name of the first series.
 const SERIES_FIRST: &str = "HP7/HM7";
@@ -32,26 +32,30 @@ pub fn series_text(family: Family) -> &'static str {
 
 /// The user name of a layout, from the pack's name of the layout (`not_known` for an image of no known layout).
 pub fn layout_name(internal: &str) -> &'static str {
-    match internal {
-        "first_family" => SERIES_FIRST,
-        "older_family" => SERIES_OLDER,
-        "older_variant_a" => "older series, variant A",
-        "older_variant_b" => "older series, variant B",
-        _ => NOT_KNOWN,
+    DECLARATIONS
+        .iter()
+        .find(|d| d.id.name() == internal)
+        .map(|d| layout_user_name(d.id))
+        .unwrap_or(NOT_KNOWN)
+}
+
+/// The user name of a layout of the pack. The match has no wildcard: a new layout of the pack needs a name here.
+fn layout_user_name(id: LayoutId) -> &'static str {
+    match id {
+        LayoutId::FirstFamily => SERIES_FIRST,
+        LayoutId::OlderFamily => SERIES_OLDER,
+        LayoutId::OlderVariantA => "older series, variant A",
+        LayoutId::OlderVariantB => "older series, variant B",
     }
 }
 
 /// The layout of the pack that a user name stands for, or none for `not known`. The pack decides from it whether the
 /// layout has tables.
 pub fn layout_of_user_name(user: &str) -> Option<LayoutId> {
-    [
-        LayoutId::FirstFamily,
-        LayoutId::OlderFamily,
-        LayoutId::OlderVariantA,
-        LayoutId::OlderVariantB,
-    ]
-    .into_iter()
-    .find(|l| layout_name(l.name()) == user)
+    DECLARATIONS
+        .iter()
+        .map(|d| d.id)
+        .find(|l| layout_user_name(*l) == user)
 }
 
 /// The text of a model status.
