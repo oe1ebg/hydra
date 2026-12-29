@@ -284,13 +284,19 @@ Tests: `an_interrupt_ends_the_run_at_the_next_progress_point`, `ctrl_c_ends_the_
 - **THEN** the error is interrupted, one leave frame follows only when enter was sent, and no OUT or packed stream stays
 
 ### Requirement: H6.17 Output
-The output SHALL show the model, the firmware (not known), the family, the model status, the image size, the layout name, the path of OUT and, with `--keep-packed` only, the path of the packed stream. `--json` SHALL give one object with exactly these members. The output SHALL say that the files can hold passwords, keys and the serial number.
+After a good read, the text output SHALL be the five lines of H13.4, then `size:`, `saved to:`, with `--keep-packed` only `packed stream kept at:`, and a last line `note:`. `--json` SHALL give one object with exactly the members of H13.4, image_size, layout, image_file and, with `--keep-packed` only, packed_stream.
 
-Tests: `a_good_read_writes_the_image_and_leaves_no_packed_stream`, `json_has_exactly_the_members_and_keep_packed_keeps_both_files`
+Tests: see the scenarios
 
 #### Scenario: Members
 - **WHEN** a good read runs with and without `--json` and with and without the flag
-- **THEN** text and JSON show the same members, and the packed path only with the flag
+- **THEN** the text has `size: <size of H13.21>`, `saved to: <path of OUT>` and no layout line, and the JSON has image_size (the number of bytes), layout (the layout name of H13.21) and image_file; the packed path shows only with the flag
+
+Tests of this scenario: `a_good_read_writes_the_image_and_leaves_no_packed_stream`, `json_has_exactly_the_members_and_keep_packed_keeps_both_files`, `a_good_read_of_the_listed_model_shows_the_tested_status_and_the_packed_line`
+
+#### Scenario: Note
+- **WHEN** a good read ends
+- **THEN** the note says `this file can hold passwords, keys and the serial number: keep it private`, and with `--keep-packed` `these files can hold passwords, keys and the serial number: keep them private`; in JSON mode the note goes to stderr
 
 ### Requirement: H6.18 No private values
 Errors, warnings, progress, logs, debug text and the output SHALL hold no payload byte, no codeplug content, no private identity value, no serial number and no hash of a content, except the kit's file name of the kept stream (see the scenario).

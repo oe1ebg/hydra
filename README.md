@@ -14,29 +14,57 @@ Licence: MIT, see `LICENSE`.
 
 ## Usage
 
-`hydra radio-info` reads the identity of the connected radio and shows four values: the model, the firmware, the
-family and the model status. It sends six read-only identity frames through the kit's gate, enters no read mode and
-writes nothing. The firmware is "not known" and one model is listed as "verified" and every other model is "unknown". No model has a write allowance.
-Connect one radio, then run:
+`hydra radio-info` shows the connected radio in five lines: the radio, the model text, the series, the firmware and
+the status. It sends six read-only identity frames through the kit's gate, enters no read mode and writes nothing.
+The firmware is "not known". One model is "tested with hydra", and every other model is "not tested with hydra yet".
+No model has a write allowance. Connect one radio, then run:
 
 ```sh
-cargo run -p hydra -- radio-info          # four text lines
+cargo run -p hydra -- radio-info          # five text lines
 cargo run -p hydra -- --json radio-info   # one JSON object
+```
+
+```text
+radio: Hytera HP785
+model text: HP785-000G0000-MB00DC-Uv-0-G
+series: HP7/HM7
+firmware: not known
+status: tested with hydra
 ```
 
 After a failed run or Ctrl-C, disconnect the radio or switch it off and on before the next run. An old answer can stay
 in the radio and make the next runs fail too. The program sends no frame that ends the connection, so it leaves the
 radio connected after every run, also after a good one.
 
-`hydra radio-read OUT` reads the codeplug of a connected radio of the first family and writes the bare image to the new
-file OUT. It never overwrites a file. The verified model needs no flag. A model that is unverified or unknown is read only with `--allow-untested-model`.
-The packed stream is kept only with `--keep-packed`. The image and the stream can hold passwords, keys and the serial
-number: keep them private. Ctrl-C waits for the radio, then ends the run. The command sends the ten read-only frames of
-the read allowlist and writes nothing to the radio. It needs the owner's go in each session with a real radio.
+`hydra radio-read OUT` reads the codeplug of a connected radio of the series HP7/HM7 and saves it to the new file OUT.
+It never overwrites a file. A model that is tested with hydra needs no flag. A model that is not tested with hydra yet
+is read only with `--allow-untested-model`. The packed stream is kept only with `--keep-packed`. The files can hold
+passwords, keys and the serial number: keep them private. Ctrl-C waits for the radio, then stops the read. The command
+sends the ten read-only frames of the read allowlist and writes nothing to the radio. It needs the owner's go in each
+session with a real radio.
 
 ```sh
-cargo run -p hydra -- radio-read codeplug.img                         # the verified model
-cargo run -p hydra -- radio-read codeplug.img --allow-untested-model  # an unverified or unknown model
+cargo run -p hydra -- radio-read codeplug.img                         # a model that is tested with hydra
+cargo run -p hydra -- radio-read codeplug.img --allow-untested-model  # a model that is not tested with hydra yet
+```
+
+```text
+radio: Hytera HP785
+model text: HP785-000G0000-MB00DC-Uv-0-G
+series: HP7/HM7
+firmware: not known
+status: tested with hydra
+size: 4.6 MB (4584421 bytes)
+saved to: codeplug.img
+note: this file can hold passwords, keys and the serial number: keep it private
+```
+
+An error has a message that says what happened and what to do next. A line `detail:` follows with the kit's text, and
+in JSON the member `detail` holds it. The error code and the exit code do not change.
+
+```text
+error: No supported Hytera radio found. Switch the radio on and connect it by USB.
+detail: io: device-not-found: no USB device 238b:0a11 after 1 search(es)
 ```
 
 `hydra show FILE` shows the decoded codeplug of a vendor file or a saved image. It reads the file only: it opens no
