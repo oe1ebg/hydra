@@ -13,8 +13,8 @@ use serde_json::{json, Map, Value};
 
 use crate::image::{Directory, Node};
 use crate::layout::{
-    declared_fields, decode_record, field_specs, FieldSpec, Holds, LayoutId, ValueType,
-    MEMBER_ENTRIES, MEMBER_KINDS, NODE_35, NODE_36,
+    declared_fields, decode_record, field_specs, phone_used, FieldSpec, Holds, LayoutId, Rep,
+    ValueType, MEMBER_ENTRIES, MEMBER_KINDS, NODE_35, NODE_36,
 };
 
 /// Which ranges of the image are hidden, and whether the output shows them.
@@ -53,12 +53,34 @@ fn is_control(c: char) -> bool {
     u < 0x20 || u == 0x7F || (0x80..=0x9F).contains(&u)
 }
 
-/// A decoded value: the value, the marks and the bytes after the terminator of a name.
+/// A decoded value: the value, the other members of the document, the marks and the bytes after the terminator of
+/// a name.
 struct Decoded {
     value: Value,
-    label: Option<&'static str>,
+    extra: Vec<(&'static str, Value)>,
     marks: Vec<&'static str>,
     after: Option<String>,
+}
+
+impl Decoded {
+    fn new(value: impl Into<Value>) -> Decoded {
+        Decoded {
+            value: value.into(),
+            extra: Vec::new(),
+            marks: Vec::new(),
+            after: None,
+        }
+    }
+
+    fn with(mut self, key: &'static str, v: impl Into<Value>) -> Decoded {
+        self.extra.push((key, v.into()));
+        self
+    }
+
+    fn mark(mut self, m: &'static str) -> Decoded {
+        self.marks.push(m);
+        self
+    }
 }
 
 /// Decode a name: UTF-16 little endian up to the first 0x0000 unit, or 16 units when there is none.
@@ -100,31 +122,201 @@ fn decode_name(bytes: &[u8]) -> Decoded {
     }
     Decoded {
         value,
-        label: None,
+        extra: Vec::new(),
         marks,
         after: after_hex,
     }
 }
 
-fn decode_number(spec: &FieldSpec, n: u16) -> Decoded {
-    let label = spec.values.iter().find(|(v, _)| *v == n).map(|(_, l)| *l);
-    let mut marks = Vec::new();
-    if spec.closed && label.is_none() {
-        marks.push("not_known");
+/// The number that a field holds: the bytes as a little-endian number, cut to the mask of the field.
+pub fn raw_number(spec: &FieldSpec, bytes: &[u8]) -> u32 {
+    let mut n = 0u32;
+    for (i, b) in bytes.iter().take(4).enumerate() {
+        n |= u32::from(*b) << (8 * i);
     }
-    Decoded {
-        value: n.into(),
-        label,
-        marks,
-        after: None,
+    if spec.mask == 0 {
+        n
+    } else {
+        (n & spec.mask) >> spec.mask.trailing_zeros()
     }
 }
 
-/// Decode the bytes of a field. The slice has exactly the width of the field.
+/// The bytes of a field with every bit outside its mask clear: what its stored form holds.
+pub fn own_bytes(spec: &FieldSpec, bytes: &[u8]) -> Vec<u8> {
+    if spec.mask == 0 {
+        return bytes.to_vec();
+    }
+    bytes
+        .iter()
+        .enumerate()
+        .map(|(i, b)| *b & (spec.mask >> (8 * i.min(3))) as u8)
+        .collect()
+}
+
+/// The number in tenths with one decimal, in integer arithmetic.
+fn tenths(n: u32) -> String {
+    format!("{}.{}", n / 10, n % 10)
+}
+
+fn decode_plain(spec: &FieldSpec, n: u32) -> Decoded {
+    let label = u16::try_from(n)
+        .ok()
+        .and_then(|v| spec.values.iter().find(|(x, _)| *x == v))
+        .map(|(_, l)| *l);
+    let mut d = Decoded::new(n);
+    match label {
+        Some(l) => d = d.with("label", l),
+        None if spec.closed => d = d.mark("not_known"),
+        None => {}
+    }
+    d
+}
+
+const TONE_KINDS: [&str; 4] = ["none", "CTCSS", "DCS", "DCS inverted"];
+
+/// The digits of a DCS code that is written in octal digits: three digits, each 0 to 7.
+fn dcs_digits(n: u32) -> Option<String> {
+    (n <= 999 && n / 100 <= 7 && n / 10 % 10 <= 7 && n % 10 <= 7).then(|| format!("{n:03}"))
+}
+
+fn decode_number(spec: &FieldSpec, n: u32) -> Decoded {
+    match spec.rep {
+        Rep::Plain | Rep::Target | Rep::ContactRef => {
+            let d = decode_plain(spec, n);
+            match spec.rep {
+                Rep::Plain => d,
+                _ if n == 0 => Decoded::new(0).with("label", "none"),
+                Rep::Target => Decoded::new(n).mark("target_not_decoded"),
+                _ => Decoded::new(n),
+            }
+        }
+        Rep::Range { min, max, unit } => {
+            if (min..=max).contains(&n) {
+                let d = Decoded::new(n);
+                if unit.is_empty() {
+                    d
+                } else {
+                    d.with("unit", unit)
+                }
+            } else {
+                Decoded::new(n).mark("not_known")
+            }
+        }
+        Rep::Timeout if n == 0 => Decoded::new(0).with("label", "no limit").with("stored", 0),
+        Rep::Timeout => Decoded::new(u64::from(n) * 5)
+            .with("unit", "s")
+            .with("stored", n),
+        Rep::Negative { min, max } => {
+            if (min..=max).contains(&n) {
+                Decoded::new(-i64::from(n))
+                    .with("unit", "dBm")
+                    .with("stored", n)
+            } else {
+                Decoded::new(n).with("stored", n).mark("not_known")
+            }
+        }
+        Rep::Step {
+            min,
+            max,
+            step,
+            unit,
+        } => {
+            if (min..=max).contains(&n) && (n - min).is_multiple_of(step) {
+                Decoded::new(n).with("unit", unit)
+            } else {
+                Decoded::new(n).mark("not_known")
+            }
+        }
+        Rep::OneOf { set, unit } => {
+            if set.contains(&n) {
+                Decoded::new(n).with("unit", unit)
+            } else {
+                Decoded::new(n).mark("not_known")
+            }
+        }
+        Rep::Frequency => Decoded::new(n).with("unit", "Hz"),
+        Rep::AnalogTone => {
+            let (kind, v) = ((n >> 14) as usize, n & 0x3FFF);
+            let d = Decoded::new(v).with("label", TONE_KINDS[kind & 3]);
+            match kind & 3 {
+                0 => d.with("text", "none"),
+                1 => d
+                    .with("unit", "0.1 Hz")
+                    .with("text", format!("CTCSS {} Hz", tenths(v))),
+                k => match dcs_digits(v) {
+                    Some(t) if k == 2 => d.with("text", format!("DCS {t}")),
+                    Some(t) => d.with("text", format!("DCS inverted {t}")),
+                    None => d.mark("not_known"),
+                },
+            }
+        }
+        Rep::Dcs => match n {
+            0..=0o777 => Decoded::new(n).with("text", format!("{n:03o}")),
+            _ => Decoded::new(n).mark("not_known"),
+        },
+        Rep::Ctcss => Decoded::new(n)
+            .with("unit", "0.1 Hz")
+            .with("text", format!("{} Hz", tenths(n))),
+        Rep::Revert => match n {
+            0 => Decoded::new(0).with("label", "none"),
+            0xFFFF => Decoded::new(n).with("label", "this channel"),
+            _ => Decoded::new(n).mark("not_resolved"),
+        },
+        Rep::Phone => Decoded::new(n),
+    }
+}
+
+/// A phone number: the length byte, then 16 digit bytes. The digits that the length counts are the number.
+fn decode_phone(bytes: &[u8]) -> Decoded {
+    let len = bytes.first().copied().unwrap_or(0);
+    let digits = bytes.get(1..1 + phone_used(len)).unwrap_or(&[]);
+    if len <= 16 && digits.iter().all(|d| *d <= 9) {
+        Decoded::new(
+            digits
+                .iter()
+                .map(|d| char::from(b'0' + d))
+                .collect::<String>(),
+        )
+    } else {
+        Decoded::new(len).mark("not_known")
+    }
+}
+
+/// Decode the bytes of a field. The slice has exactly the width of the field, or is the part of a phone number.
 fn decode(spec: &FieldSpec, bytes: &[u8]) -> Decoded {
     match spec.ty {
         ValueType::Name => decode_name(bytes),
-        ValueType::U16 => decode_number(spec, u16::from_le_bytes([bytes[0], bytes[1]])),
+        ValueType::Phone => decode_phone(bytes),
+        _ => decode_number(spec, raw_number(spec, bytes)),
+    }
+}
+
+/// The bytes of a field in a record. None when the field does not fit entirely into the record.
+pub fn field_bytes<'r>(spec: &FieldSpec, rec: &'r [u8]) -> Option<&'r [u8]> {
+    spec.offset
+        .checked_add(spec.width)
+        .and_then(|end| rec.get(spec.offset..end))
+}
+
+/// The bytes of a field that its stored form holds: the field itself, but for a phone number the length byte and the
+/// digits that it counts. The other digit bytes can hold digits of an older number; local output hides them.
+pub fn stored_bytes<'r>(spec: &FieldSpec, bytes: &'r [u8]) -> &'r [u8] {
+    match (spec.ty, bytes.first()) {
+        (ValueType::Phone, Some(&l)) => &bytes[..1 + phone_used(l)],
+        _ => bytes,
+    }
+}
+
+fn put_decoded(m: &mut Map<String, Value>, d: Decoded) {
+    m.insert("value".into(), d.value);
+    for (k, v) in d.extra {
+        m.insert(k.into(), v);
+    }
+    if let Some(a) = d.after {
+        m.insert("after_terminator".into(), a.into());
+    }
+    if !d.marks.is_empty() {
+        m.insert("marks".into(), json!(d.marks));
     }
 }
 
@@ -134,12 +326,11 @@ pub fn field_json(spec: &FieldSpec, rec: &[u8], base: u64, hide: &Hide<'_>) -> V
     m.insert("name".into(), spec.name.into());
     m.insert("offset".into(), spec.offset.into());
     m.insert("length".into(), spec.width.into());
+    if spec.mask != 0 {
+        m.insert("mask".into(), spec.mask.into());
+    }
     m.insert("status".into(), spec.status.name().into());
-    let bytes = spec
-        .offset
-        .checked_add(spec.width)
-        .and_then(|end| rec.get(spec.offset..end));
-    match bytes {
+    match field_bytes(spec, rec) {
         None => {
             m.insert("absent".into(), true.into());
         }
@@ -148,41 +339,65 @@ pub fn field_json(spec: &FieldSpec, rec: &[u8], base: u64, hide: &Hide<'_>) -> V
             if hide.hides(start, start.saturating_add(spec.width as u64)) {
                 m.insert("value".into(), marker());
             } else {
-                let d = decode(spec, b);
-                m.insert("value".into(), d.value);
-                if let Some(l) = d.label {
-                    m.insert("label".into(), l.into());
-                }
-                if let Some(a) = d.after {
-                    m.insert("after_terminator".into(), a.into());
-                }
-                if !d.marks.is_empty() {
-                    m.insert("marks".into(), json!(d.marks));
-                }
+                put_decoded(&mut m, decode(spec, b));
             }
         }
     }
     Value::Object(m)
 }
 
-/// The decoded value of the bytes of a field, with its marks. None when the bytes are not as wide as the field.
+/// The decoded value of the bytes of a field, with its marks. None when the bytes are not those of the field.
 pub fn field_value(spec: &FieldSpec, bytes: &[u8]) -> Option<Value> {
     if bytes.len() != spec.width {
         return None;
     }
-    let d = decode(spec, bytes);
     let mut m = Map::new();
-    m.insert("value".into(), d.value);
-    if let Some(l) = d.label {
-        m.insert("label".into(), l.into());
-    }
-    if let Some(a) = d.after {
-        m.insert("after_terminator".into(), a.into());
-    }
-    if !d.marks.is_empty() {
-        m.insert("marks".into(), json!(d.marks));
-    }
+    put_decoded(&mut m, decode(spec, bytes));
     Some(Value::Object(m))
+}
+
+/// The physical slot of node 704 that a transmit contact names, as the reference of a field.
+fn contact_target(dir: &Directory<'_>, slot: u16, hide: &Hide<'_>) -> Option<Value> {
+    let n = find(dir, 704)?;
+    let phys = usize::from(slot).checked_sub(1)?;
+    let live = n.live.iter().find(|l| l.physical == phys)?;
+    let rec = n.records.get(phys)?;
+    let spec = field_specs(Some(LayoutId::FirstFamily), 704).first()?;
+    let base = record_base(n, phys, rec.bytes.len());
+    Some(json!({
+        "table": "contacts",
+        "position": live.logical,
+        "index": phys,
+        "name": field_json(spec, rec.bytes, base, hide),
+    }))
+}
+
+fn entry_field(
+    dir: &Directory<'_>,
+    spec: &FieldSpec,
+    rec: &[u8],
+    base: u64,
+    hide: &Hide<'_>,
+) -> Value {
+    let mut v = field_json(spec, rec, base, hide);
+    if spec.rep == Rep::ContactRef {
+        let shown = v.get("value").is_some_and(|x| x.get("redacted").is_none());
+        if let (true, Some(b)) = (shown, field_bytes(spec, rec)) {
+            let slot = raw_number(spec, b);
+            if slot != 0 {
+                let t = u16::try_from(slot)
+                    .ok()
+                    .and_then(|s| contact_target(dir, s, hide));
+                if let Value::Object(o) = &mut v {
+                    match t {
+                        Some(t) => o.insert("target".into(), t),
+                        None => o.insert("not_resolved".into(), true.into()),
+                    };
+                }
+            }
+        }
+    }
+    v
 }
 
 fn simple_table(
@@ -202,7 +417,7 @@ fn simple_table(
             Some(json!({
                 "position": l.logical,
                 "index": l.physical,
-                "fields": specs.iter().map(|s| field_json(s, rec.bytes, base, hide)).collect::<Vec<_>>(),
+                "fields": specs.iter().map(|s| entry_field(dir, s, rec.bytes, base, hide)).collect::<Vec<_>>(),
             }))
         })
         .collect()
@@ -234,10 +449,13 @@ fn entry_spec(
         name,
         offset: abs,
         width: 2,
+        mask: 0,
         ty: ValueType::U16,
+        rep: Rep::Plain,
         values,
         closed,
         status: MEMBER_ENTRIES.status,
+        files: true,
     }
 }
 

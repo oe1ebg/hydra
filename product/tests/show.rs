@@ -788,6 +788,7 @@ fn each_node_line_has_the_counts_that_the_document_sums_to() {
     let s = Scratch::new("nodes");
     for name in [
         "show_tables_basic.sample",
+        "show_fields_basic.sample",
         "show_secret_all.sample",
         "show_planted.sample",
         "dir_fault_show_finding.sample",
@@ -798,32 +799,81 @@ fn each_node_line_has_the_counts_that_the_document_sums_to() {
         let mut lines = 0;
         for m in v["codeplug"]["modules"].as_array().unwrap() {
             for n in m["nodes"].as_array().unwrap() {
-                let (mut unknown, mut hidden) = (0u64, 0u64);
-                let mut entries: Vec<&Value> = Vec::new();
+                // each byte of the node counts once: 1 decoded, 2 unknown (also with some unknown bits), 3 hidden
+                let mut total = [0u64; 4];
+                let mut count =
+                    |bytes: &[u8]| bytes.iter().for_each(|b| total[usize::from(*b)] += 1);
+                let paint = |bytes: &mut Vec<u8>, at: u64, len: u64, to: u8| {
+                    for b in &mut bytes[at as usize..(at + len) as usize] {
+                        *b = (*b).max(to);
+                    }
+                };
+                let entry = |bytes: &mut Vec<u8>, e: &Value| {
+                    let to = if e.get("unknown_hex").is_some() { 3 } else { 2 };
+                    paint(
+                        bytes,
+                        e["offset"].as_u64().unwrap(),
+                        e["length"].as_u64().unwrap(),
+                        to,
+                    );
+                };
                 for r in n["records"].as_array().unwrap() {
-                    entries.extend(r["unknown"].as_array().unwrap());
+                    let mut bytes = vec![0u8; r["length"].as_u64().unwrap() as usize];
                     for fld in r["fields"].as_array().unwrap() {
+                        let (at, width) = (
+                            fld["offset"].as_u64().unwrap(),
+                            fld["length"].as_u64().unwrap(),
+                        );
+                        if fld.get("absent").is_some() {
+                            continue;
+                        }
                         if fld
                             .get("hex")
                             .is_some_and(rigpack_codec::secrets::is_marker)
                         {
-                            hidden += fld["length"].as_u64().unwrap();
+                            paint(&mut bytes, at, width, 3);
+                            continue;
                         }
+                        let own = fld
+                            .get("hex")
+                            .map_or(width, |h| h.as_str().unwrap().len() as u64 / 2);
+                        paint(&mut bytes, at, own, 1);
+                        let tail = fld.get("tail_hex").map_or(2, |t| {
+                            if rigpack_codec::secrets::is_marker(t) {
+                                3
+                            } else {
+                                2
+                            }
+                        });
+                        paint(&mut bytes, at + own, width - own, tail);
                     }
+                    r["unknown"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .for_each(|e| entry(&mut bytes, e));
+                    for u in r["unknown_bits"].as_array().into_iter().flatten() {
+                        paint(&mut bytes, u["offset"].as_u64().unwrap(), 1, 2);
+                    }
+                    count(&bytes);
                 }
                 if let Some(rest) = n["rest"].get("unknown") {
-                    entries.extend(rest.as_array().unwrap());
+                    let mut bytes = vec![0u8; n["data_length"].as_u64().unwrap() as usize];
+                    rest.as_array()
+                        .unwrap()
+                        .iter()
+                        .for_each(|e| entry(&mut bytes, e));
+                    count(&bytes);
                 }
-                for e in entries {
-                    let len = e["length"].as_u64().unwrap();
-                    if e.get("unknown_hex").is_some() {
-                        hidden += len;
-                    } else {
-                        unknown += len;
-                    }
-                }
+                let (decoded, unknown, hidden) = (total[1], total[2], total[3]);
+                // the three counts add up to the data length of the node
+                assert_eq!(
+                    decoded + unknown + hidden,
+                    n["data_length"].as_u64().unwrap(),
+                    "{name}"
+                );
                 let line = format!(
-                    "module {} node {}: records={} data_length={} unknown={unknown} hidden={hidden}",
+                    "module {} node {}: records={} data_length={} decoded={decoded} unknown={unknown} hidden={hidden}",
                     m["module"], n["node"], n["record_count"], n["data_length"]
                 );
                 assert!(text.contains(&line), "{name}: {line}\n{text}");
@@ -1311,7 +1361,8 @@ fn the_readme_and_the_tests_use_one_extension_for_vendor_files() {
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../README.md"))
             .unwrap();
     for word in [
-        "names, zones and zone members",
+        "channel fields",
+        "contact fields",
         "[hidden]",
         "unconfirmed",
         "deleted entries",
@@ -1319,6 +1370,7 @@ fn the_readme_and_the_tests_use_one_extension_for_vendor_files() {
     ] {
         assert!(readme.contains(word), "{word}");
     }
+    assert!(!readme.contains("names, zones and zone members"));
     assert!(readme.contains("show codeplug.rcdb") && !readme.contains("codeplug.rdt"));
     let source =
         std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/show.rs"))
@@ -1329,5 +1381,97 @@ fn the_readme_and_the_tests_use_one_extension_for_vendor_files() {
         if let Some((_, ext)) = name.rsplit_once('.') {
             assert_eq!(ext, "rcdb", "{name}");
         }
+    }
+}
+
+/// The image with every unknown bit of every live record of nodes 38, 39 and 704 set, or clear.
+fn unknown_bits_to(name: &str, set: bool) -> Vec<u8> {
+    use hydra_pack::layout::{declared_fields, decode_record, LayoutId};
+    let bytes = image(name);
+    let dir = read_directory(&bytes).unwrap();
+    let mut out = bytes.clone();
+    for n in dir.modules.iter().flat_map(|m| &m.nodes) {
+        if ![38u16, 39, 704].contains(&n.table_id) {
+            continue;
+        }
+        for l in &n.live {
+            let r = &n.records[l.physical];
+            let at = n.data_position as usize + l.physical * r.bytes.len();
+            let d = decode_record(
+                declared_fields(Some(LayoutId::FirstFamily), n.table_id),
+                r.bytes,
+            );
+            for u in d.unknown_bits {
+                let b = &mut out[at + u.offset];
+                *b = if set { *b | u.mask } else { *b & !u.mask };
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_new_fields_are_in_the_text_and_the_unknown_bits_are_not() {
+    let s = Scratch::new("fields");
+    let f = s.file("a", &image("show_fields_basic.sample"));
+    let text = text_run(&f, false).out;
+    for want in [
+        "receive_frequency",
+        "438500000",
+        "CTCSS 88.5 Hz",
+        "colour_code",
+        "slot",
+        "transmit_contact",
+        "Contact 2",
+        "call_id",
+        "phone_number",
+        "decoded=",
+    ] {
+        assert!(text.contains(want), "{want}\n{text}");
+    }
+    // the text has no hex run and no content of the unknown bits
+    let run = text
+        .as_bytes()
+        .windows(16)
+        .any(|w| w.iter().all(u8::is_ascii_hexdigit) && !w.iter().all(u8::is_ascii_digit));
+    assert!(!run, "{text}");
+    // each node line adds up, and byte +0x37 of node 38 is an unknown byte
+    let v = json_of(&f, false);
+    let node38 = v["codeplug"]["modules"][0]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["node"] == 38)
+        .unwrap()
+        .clone();
+    let r = &node38["records"][0];
+    assert!(r["unknown_bits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|u| u["offset"] == 0x37 && u["mask"] == 0xF0));
+    for line in text
+        .lines()
+        .filter(|l| l.contains(" node ") && l.contains("decoded="))
+    {
+        let num = |k: &str| -> u64 {
+            let at = line.find(&format!(" {k}=")).unwrap() + k.len() + 2;
+            line[at..].split(' ').next().unwrap().parse().unwrap()
+        };
+        assert_eq!(
+            num("decoded") + num("unknown") + num("hidden"),
+            num("data_length"),
+            "{line}"
+        );
+    }
+    // all unknown bits set or clear give the same document and the same text
+    for shared in [false, true] {
+        let set = s.file("set", &unknown_bits_to("show_fields_basic.sample", true));
+        let clear = s.file("clear", &unknown_bits_to("show_fields_basic.sample", false));
+        assert_eq!(text_run(&set, shared).out, text_run(&clear, shared).out);
+        assert_eq!(
+            json_of(&set, shared)["codeplug"],
+            json_of(&clear, shared)["codeplug"]
+        );
     }
 }

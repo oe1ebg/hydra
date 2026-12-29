@@ -584,6 +584,7 @@ fn debug_output_holds_no_record_bytes() {
         name: "f",
         offset: 0,
         len: 16,
+        mask: 0,
     }];
     for r in dir.modules[0].nodes.iter().flat_map(|n| &n.records) {
         let d = hydra_pack::layout::decode_record(&field, r.bytes);
@@ -807,8 +808,27 @@ fn local_output_shows_unknown_bytes_outside_the_ranges_and_loses_no_byte() {
         // the bytes with no known meaning in the records of the tables are hidden too (capability codeplug-tables)
         let undecoded = hydra_pack::tables::undecoded_ranges_all(&dir, resolve(&dir).layout);
         let in_undecoded = |p: u64| undecoded.iter().any(|&(a, b)| a <= p && p < b);
+        // a byte with some unknown bits, and the digit bytes of a phone number, show the marker
+        let mut partial = std::collections::BTreeSet::new();
+        for n in dir.modules.iter().flat_map(|m| &m.nodes) {
+            let fields = hydra_pack::layout::declared_fields(resolve(&dir).layout, n.table_id);
+            for r in &n.records {
+                let base = n.data_position + (r.index * r.bytes.len()) as u64;
+                for u in hydra_pack::layout::decode_record(fields, r.bytes).unknown_bits {
+                    partial.insert(base + u.offset as u64);
+                }
+                // the digit bytes behind the length of a phone number
+                if n.table_id == 704 && fields.len() > 1 && r.bytes.len() >= 0x40 {
+                    let used = hydra_pack::layout::phone_used(r.bytes[0x2F]);
+                    partial.extend((0x30 + used..0x40).map(|o| base + o as u64));
+                }
+            }
+        }
         for (pos, len, shown) in &pieces {
             if (*pos..*pos + *len).all(in_undecoded) && matches!(shown, Shown::Marker) {
+                continue;
+            }
+            if (*pos..*pos + *len).all(|p| partial.contains(&p)) && matches!(shown, Shown::Marker) {
                 continue;
             }
             if (*pos..*pos + *len).all(outside) && !matches!(shown, Shown::Content(_)) {
@@ -850,16 +870,19 @@ fn a_field_or_unknown_entry_that_overlaps_a_range_shows_the_marker_with_place_an
             name: "before",
             offset: 0,
             len: 4,
+            mask: 0,
         },
         FieldDecl {
             name: "across",
             offset: 8,
             len: 6,
+            mask: 0,
         },
         FieldDecl {
             name: "cut",
             offset: 38,
             len: 6,
+            mask: 0,
         },
     ];
     let doc = render_buffer(

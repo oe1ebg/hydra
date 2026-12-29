@@ -39,7 +39,7 @@ cargo run -p hydra -- --json show codeplug.rcdb     # one JSON object with the m
 cargo run -p hydra -- show --shared codeplug.rcdb   # text for another person
 ```
 
-So far the decoded tables hold names, zones and zone members.
+So far the decoded tables hold the names, the channel fields (frequencies, tones, power, colour code, slot, transmit contact and more), the contact fields (call type, call ID, phone number) and the zones with their members.
 The text marks a hidden value with `[hidden]` and a fact that no real radio has confirmed with the word `unconfirmed`.
 The local JSON also holds the names of deleted entries and the bytes after the end of a name. Local output is private:
 share only the output of `--shared`.

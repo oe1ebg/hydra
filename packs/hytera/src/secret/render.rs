@@ -53,26 +53,31 @@ const HEADER_FIELDS: &[FieldDecl] = &[
         name: "directory_start",
         offset: 0,
         len: 6,
+        mask: 0,
     },
     FieldDecl {
         name: "model_code",
         offset: 0x0B,
         len: 16,
+        mask: 0,
     },
     FieldDecl {
         name: "model_string",
         offset: 0x3C,
         len: 28,
+        mask: 0,
     },
     FieldDecl {
         name: "firmware_version",
         offset: 0x6C,
         len: 12,
+        mask: 0,
     },
     FieldDecl {
         name: "module_table_position",
         offset: 0xC4,
         len: 4,
+        mask: 0,
     },
 ];
 
@@ -161,11 +166,32 @@ impl Cx {
         }
     }
 
+    /// The unknown bits of one byte: hidden with the marker like unknown bytes, shown with `reveal_hidden`, and only
+    /// their place and mask for another person.
+    fn bits(&self, name: &str, buf: &[u8], u: &layout::UnknownBits) -> Value {
+        let mut m = Map::new();
+        m.insert("name".into(), name.into());
+        m.insert("offset".into(), u.offset.into());
+        m.insert("mask".into(), u.mask.into());
+        if self.audience == Audience::Local {
+            if !self.show_hidden {
+                m.insert("unknown_hex".into(), marker());
+            } else if !self.place_only {
+                let b = buf.get(u.offset).copied().unwrap_or(0) & u.mask;
+                m.insert("unknown_hex".into(), hex(&[b]).into());
+            }
+        }
+        Value::Object(m)
+    }
+
     fn field(&self, f: &layout::DecodedField<'_>, spec: Option<&FieldSpec>, base: u64) -> Value {
         let mut m = Map::new();
         m.insert("name".into(), f.name.into());
         m.insert("offset".into(), f.offset.into());
         m.insert("length".into(), f.len.into());
+        if f.mask != 0 {
+            m.insert("mask".into(), f.mask.into());
+        }
         match f.value {
             None => {
                 m.insert("absent".into(), true.into());
@@ -174,7 +200,7 @@ impl Cx {
             Some(_) if spec.is_some() && self.audience == Audience::Shared => {}
             Some(v) => {
                 let start = base.saturating_add(f.offset as u64);
-                let secret = self.overlaps(start, start.saturating_add(f.len as u64));
+                let secret = self.overlaps(start, start.saturating_add(v.len() as u64));
                 let hidden = secret && !self.show_hidden;
                 if self.place_only && spec.is_none() && HEADER_TEXT_FIELDS.contains(&f.name) {
                     if hidden {
@@ -186,8 +212,19 @@ impl Cx {
                     }
                     return Value::Object(m);
                 }
-                let shown = if hidden { marker() } else { hex(v).into() };
+                // the stored form holds the own bits of the field only
+                let stored = spec.map_or(v, |s| tables::stored_bytes(s, v));
+                let own = spec.map_or_else(|| stored.to_vec(), |s| tables::own_bytes(s, stored));
+                let shown = if hidden { marker() } else { hex(&own).into() };
                 m.insert("hex".into(), shown);
+                // the digit bytes behind the length of a phone number can hold an older number: hidden like unknown bytes
+                if stored.len() < v.len() && self.audience == Audience::Local {
+                    if !self.show_hidden {
+                        m.insert("tail_hex".into(), marker());
+                    } else if !self.place_only {
+                        m.insert("tail_hex".into(), hex(&v[stored.len()..]).into());
+                    }
+                }
                 if let Some(s) = spec {
                     m.insert("status".into(), s.status.name().into());
                     if hidden {
@@ -214,13 +251,21 @@ impl Cx {
         for s in &d.unknown {
             unknown.extend(self.pieces(name, buf, base, s.offset, s.offset + s.len));
         }
-        json!({
+        let mut doc = json!({
             "fields": d.fields
                 .iter()
                 .map(|f| self.field(f, specs.iter().find(|s| s.name == f.name), base))
                 .collect::<Vec<_>>(),
             "unknown": unknown,
-        })
+        });
+        if !d.unknown_bits.is_empty() {
+            doc["unknown_bits"] = d
+                .unknown_bits
+                .iter()
+                .map(|u| self.bits(name, buf, u))
+                .collect();
+        }
+        doc
     }
 }
 

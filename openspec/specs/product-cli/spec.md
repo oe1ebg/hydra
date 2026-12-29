@@ -200,6 +200,13 @@ Tests of this scenario: `the_findings_of_the_codeplug_are_in_the_text`, `the_sta
 
 Tests of this scenario: `each_node_line_has_the_counts_that_the_document_sums_to`
 
+#### Scenario: Counts
+- **WHEN** a node line is shown
+- **THEN** each byte of the node counts once as decoded, unknown or hidden, also when several fields share it, and a byte with at least one unknown bit counts as unknown
+- **AND** the three counts add up to the data length of the node, and the text holds no hex run and no unknown bit content
+
+Tests of this scenario: `each_node_line_has_the_counts_that_the_document_sums_to`, `the_new_fields_are_in_the_text_and_the_unknown_bits_are_not`
+
 ### Requirement: H13.14 Escape
 Each text value from the file SHALL be quoted in the text, and each character that does not print SHALL be escaped, also direction marks and zero-width characters, as the debug escape of the standard library does.
 
