@@ -16,6 +16,11 @@ use hydra_pack::secret::render::{render, Audience, Options};
 use rigpack_cli::{run, Call, Extension, Values};
 use serde_json::Value;
 
+/// The render document of the pack with the user names of the layouts, as `show` gives it.
+fn user_render(img: &[u8], audience: Audience) -> Value {
+    hydra_cli::names::user_codeplug(&render(img, audience, &OPTIONS).unwrap())
+}
+
 const PLANT: &str = "c15a7e90b3d2f4a6e8091b2c3d4e5f60";
 
 struct Out {
@@ -377,11 +382,7 @@ fn the_json_has_the_two_members_and_the_codeplug_is_the_render_document() {
             let v = json_of(&f, shared);
             let keys: BTreeSet<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             assert_eq!(keys, BTreeSet::from(["file", "codeplug"]), "{name}");
-            assert_eq!(
-                v["codeplug"],
-                render(&img, audience, &OPTIONS).unwrap(),
-                "{name}"
-            );
+            assert_eq!(v["codeplug"], user_render(&img, audience), "{name}");
             assert!(v["codeplug"].get("hidden_values_included").is_none());
         }
     }
@@ -1266,10 +1267,7 @@ fn the_codeplug_member_equals_the_render_document_with_the_option_on_for_the_sam
     let img = header_planted();
     let f = s.file("a.rcdb", &img);
     for (shared, audience) in [(false, Audience::Local), (true, Audience::Shared)] {
-        assert_eq!(
-            json_of(&f, shared)["codeplug"],
-            render(&img, audience, &OPTIONS).unwrap()
-        );
+        assert_eq!(json_of(&f, shared)["codeplug"], user_render(&img, audience));
     }
 }
 
@@ -1474,4 +1472,72 @@ fn the_new_fields_are_in_the_text_and_the_unknown_bits_are_not() {
             json_of(&clear, shared)["codeplug"]
         );
     }
+}
+
+// REQ-4, REQ-5
+#[test]
+fn the_layouts_and_the_findings_have_the_user_names() {
+    let s = Scratch::new("layouts");
+    let mut seen = BTreeSet::new();
+    let mut entries: Vec<_> = std::fs::read_dir(conformance().join("directory"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".sample"))
+        .collect();
+    entries.sort();
+    for name in entries {
+        let img = image(&name);
+        let Ok(doc) = render(&img, Audience::Local, &OPTIONS) else {
+            continue;
+        };
+        let f = s.file("a.rcdb", &img);
+        let Ok(v) = serde_json::from_str::<Value>(&go(&["show", &f, "--json"]).out) else {
+            continue;
+        };
+        if v.get("codeplug").is_none() {
+            continue;
+        }
+        let internal = doc["layout"].as_str().unwrap();
+        let user = v["codeplug"]["layout"].as_str().unwrap();
+        let want = match internal {
+            "first_family" => "HP7/HM7",
+            "older_family" => "older series",
+            "older_variant_a" => "older series, variant A",
+            "older_variant_b" => "older series, variant B",
+            _ => "not known",
+        };
+        assert_eq!(user, want, "{name}");
+        seen.insert(want);
+        for finding in v["codeplug"]["findings"].as_array().unwrap() {
+            assert!(finding.get("family").is_none(), "{name}: {finding}");
+            if finding.get("layout").is_some() {
+                assert!(finding.get("series").is_some(), "{name}: {finding}");
+                assert!(finding["status"].is_string());
+                let l = finding["layout"].as_str().unwrap();
+                assert!(!l.contains('_'), "{name}: {l}");
+            }
+        }
+        // apart from the names, the codeplug is the pack's document
+        assert_eq!(v["codeplug"], user_render(&img, Audience::Local), "{name}");
+        // the output shows none of the pack's internal names
+        let text = text_run(&f, false).out;
+        let json = v.to_string();
+        for banned in [
+            "first family",
+            "older family",
+            "first_family",
+            "older_family",
+            "older_variant",
+        ] {
+            assert!(
+                !text.contains(banned) && !json.contains(banned),
+                "{name}: {banned}"
+            );
+        }
+    }
+    assert!(
+        seen.contains("HP7/HM7") && seen.contains("not known"),
+        "{seen:?}"
+    );
+    assert!(seen.contains("older series"), "{seen:?}");
 }

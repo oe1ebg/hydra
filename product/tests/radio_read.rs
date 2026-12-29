@@ -206,19 +206,26 @@ fn a_good_read_writes_the_image_and_leaves_no_packed_stream() {
             0o600
         );
     }
-    for want in [
-        "model: HP785-SYN-A",
-        "firmware: not known",
-        "family: first",
-        "model status: unknown",
-        "image size: 4735",
-        "layout:",
-        "image file:",
-        "passwords, keys and the serial number",
-    ] {
-        assert!(r.out.contains(want), "{want}: {}", r.out);
-    }
-    assert!(!r.out.contains("packed stream:"));
+    let lines: Vec<&str> = r.out.lines().collect();
+    assert_eq!(
+        lines[..6],
+        [
+            "radio: Hytera HP785",
+            "model text: HP785-SYN-A",
+            "series: HP7/HM7",
+            "firmware: not known",
+            "status: not tested with hydra yet",
+            "size: 0.0 MB (4735 bytes)",
+        ]
+    );
+    assert_eq!(lines[6], format!("saved to: {}", out.display()));
+    assert_eq!(
+        lines[7],
+        "note: this file can hold passwords, keys and the serial number: keep it private"
+    );
+    assert_eq!(lines.len(), 8, "{}", r.out);
+    assert!(!r.out.contains("packed stream"));
+    assert!(!r.out.contains("layout"));
     assert!(!r.out.to_lowercase().contains("sha256"));
     assert!(private_folders().is_empty(), "{:?}", private_folders());
     // the written file opens in show as a bare image
@@ -263,17 +270,23 @@ fn json_has_exactly_the_members_and_keep_packed_keeps_both_files() {
     assert_eq!(
         keys,
         [
-            "family",
             "firmware",
             "image_file",
             "image_size",
             "layout",
             "model",
-            "model_status",
-            "packed_stream"
+            "packed_stream",
+            "radio",
+            "series",
+            "status"
         ]
     );
-    assert!(r.err.contains("passwords, keys and the serial number"));
+    assert_eq!(v["layout"], "HP7/HM7");
+    assert_eq!(v["series"], "HP7/HM7");
+    assert_eq!(v["status"], "unknown");
+    assert!(r
+        .err
+        .contains("these files can hold passwords, keys and the serial number: keep them private"));
     let packed = PathBuf::from(v["packed_stream"].as_str().unwrap());
     assert_eq!(std::fs::read(&packed).unwrap(), stream("image_a.stream"));
     assert!(
@@ -292,6 +305,11 @@ fn json_has_exactly_the_members_and_keep_packed_keeps_both_files() {
     );
     let v: Value = serde_json::from_str(&plain.out).unwrap();
     assert!(v.get("packed_stream").is_none());
+    assert!(
+        plain.err.contains("note: this file can hold passwords"),
+        "{}",
+        plain.err
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -312,7 +330,28 @@ fn an_existing_out_and_a_usage_error_open_no_device() {
         None,
         None,
     );
-    assert_ne!(r.code, 0);
+    assert_eq!(r.code, 1);
+    assert!(r.out.is_empty());
+    assert_eq!(
+        elines(&r.err).next().unwrap(),
+        format!(
+            "error: The file {} exists already. hydra never overwrites a file. Give the name of a new file.",
+            out.display()
+        )
+    );
+    assert_eq!(
+        elines(&r.err).nth(1).unwrap(),
+        format!("detail: {} exists; it is not overwritten", out.display())
+    );
+    let j = rig.go(&["radio-read", out.to_str().unwrap(), "--json"], None, None);
+    let v: Value = serde_json::from_str(&j.out).unwrap();
+    assert_eq!(v["code"], "out-exists");
+    assert!(v["message"].as_str().unwrap().starts_with("The file "));
+    assert!(v["detail"]
+        .as_str()
+        .unwrap()
+        .ends_with("it is not overwritten"));
+    assert_eq!(j.code, 1);
     assert_eq!(rig.opens.get(), 0);
     assert_eq!(std::fs::read(&out).unwrap(), b"keep me");
     for args in [
@@ -336,12 +375,23 @@ fn an_untested_model_without_the_flag_is_refused_with_the_kit_style_error() {
     let rig = good();
     let r = rig.go(&["radio-read", out.to_str().unwrap()], None, None);
     assert_eq!(r.code, 4);
-    assert!(r.out.is_empty() && r.err.contains("--allow-untested-model") && r.err.contains(MODEL));
+    assert!(r.out.is_empty());
+    assert_eq!(
+        elines(&r.err).next().unwrap(),
+        format!("error: The model {MODEL} is not tested with hydra yet. To read it anyway, repeat the command with --allow-untested-model.")
+    );
+    assert!(
+        elines(&r.err).nth(1).unwrap().starts_with("detail: "),
+        "{}",
+        r.err
+    );
     assert!(!out.exists());
     assert_eq!(rig.count(0x01C5), 0);
     let r = rig.go(&["radio-read", out.to_str().unwrap(), "--json"], None, None);
     let v: Value = serde_json::from_str(&r.out).unwrap();
     assert_eq!(v["code"], "model-untested");
+    assert!(v["message"].as_str().unwrap().starts_with("The model "));
+    assert!(v["detail"].is_string());
     assert!(private_folders().is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -408,6 +458,7 @@ fn a_failed_run_saves_nothing_and_exits_with_the_kits_code() {
         "{}",
         r.err
     );
+    assert!(!r.err.contains("detail:"), "{}", r.err);
     assert_eq!(rig.count(0x01C6), 1);
     assert!(!out.exists());
     assert!(private_folders().is_empty());
@@ -462,6 +513,20 @@ fn ctrl_c_ends_the_run_without_a_file() {
         seen += 1;
         let v: Value = serde_json::from_str(&r.out).unwrap();
         assert_eq!(v["code"], "interrupted", "{after}");
+        // REQ-9: the message depends on what became of the leave frame
+        let message = v["message"].as_str().unwrap();
+        let tail = match v.get("leave").and_then(Value::as_str) {
+            None | Some("answered") => "The radio can be used normally.",
+            Some(_) => "Switch the radio off and on before you use it again.",
+        };
+        assert_eq!(
+            message,
+            format!("The read was stopped. No file was saved. {tail}")
+        );
+        assert!(
+            v["detail"].as_str().unwrap().starts_with("interrupted"),
+            "{v}"
+        );
         assert!(!out.exists());
         assert!(rig.count(0x01C6) <= 1);
         assert_eq!(rig.count(0x01C6), rig.count(0x01C5));
@@ -864,4 +929,198 @@ fn has_hex_run(text: &str, n: usize) -> bool {
         }
     }
     false
+}
+
+/// The lines of stderr without the progress line.
+fn elines(err: &str) -> impl Iterator<Item = &str> {
+    err.lines().filter(|l| !l.starts_with("reading the radio"))
+}
+
+const BANNED: [&str; 5] = [
+    "first family",
+    "older family",
+    "first_family",
+    "older_family",
+    "older_variant",
+];
+
+// REQ-5, REQ-6
+#[test]
+fn the_help_of_radio_read_uses_the_user_words() {
+    let _serial = serial();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    run(
+        &PRODUCT,
+        &[
+            "hydra".to_owned(),
+            "radio-read".to_owned(),
+            "--help".to_owned(),
+        ],
+        &mut out,
+        &mut err,
+    );
+    let help = String::from_utf8(out).unwrap();
+    for want in [
+        "Read the codeplug of the connected radio and save it to OUT (read-only; Ctrl-C waits for the radio and then stops the read)",
+        "The new file for the codeplug; it must not exist",
+        "Read a model that is not tested with hydra yet (this run only; a radio whose series is not known is refused)",
+        "Keep the packed stream and its sidecar in the backup folder of hydra",
+    ] {
+        assert!(help.contains(want), "{want}: {help}");
+    }
+    let lower = help.to_lowercase();
+    for banned in BANNED {
+        assert!(!lower.contains(banned), "{banned}: {help}");
+    }
+    assert!(
+        !lower.contains("family") && !lower.contains("frame"),
+        "{help}"
+    );
+}
+
+// REQ-3
+#[test]
+fn a_good_read_of_the_listed_model_shows_the_tested_status_and_the_packed_line() {
+    let _serial = serial();
+    let dir = scratch("listed");
+    let out = dir.join("image.out");
+    const LISTED: &str = "HP785-000G0000-MB00DC-Uv-0-G";
+    let r = rig(
+        FakeRadio::with_stream(LISTED, stream("image_listed.stream")),
+        0x0A11,
+    )
+    .go(&args(&out, &["--keep-packed"]), Some(&dir), None);
+    assert_eq!(r.code, 0, "{}", r.err);
+    let lines: Vec<&str> = r.out.lines().collect();
+    assert_eq!(lines[0], "radio: Hytera HP785");
+    assert_eq!(lines[1], format!("model text: {LISTED}"));
+    assert_eq!(lines[4], "status: tested with hydra");
+    assert!(lines[5].starts_with("size: ") && lines[5].ends_with(" bytes)"));
+    assert!(lines[6].starts_with("saved to: "));
+    assert!(lines[7].starts_with("packed stream kept at: "));
+    assert_eq!(
+        lines[8],
+        "note: these files can hold passwords, keys and the serial number: keep them private"
+    );
+    let size = std::fs::metadata(&out).unwrap().len();
+    assert!(
+        lines[5].contains(&format!("({size} bytes)")),
+        "{}",
+        lines[5]
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-12
+#[test]
+fn a_radio_whose_series_is_not_known_gets_the_series_message() {
+    let _serial = serial();
+    let dir = scratch("series");
+    let out = dir.join("image.out");
+    for flag in [false, true] {
+        let rig = rig_with("ZZ999-SYN-A");
+        let base: Vec<&str> = if flag {
+            args(&out, &[])
+        } else {
+            vec!["radio-read", out.to_str().unwrap()]
+        };
+        let r = rig.go(&base, None, None);
+        assert_eq!(r.code, 4, "{}", r.err);
+        let lines: Vec<&str> = elines(&r.err).collect();
+        assert_eq!(
+            lines[0],
+            "error: hydra cannot read this radio: its series is not known. hydra reads only radios of the series HP7/HM7. Nothing was read."
+        );
+        assert_eq!(
+            lines[1],
+            "detail: the series of the model text ZZ999-SYN-A is not known"
+        );
+        assert_eq!(rig.count(0x01C5), 0);
+        let json: Vec<&str> = [base.as_slice(), &["--json"]].concat();
+        let j = rig.go(&json, None, None);
+        let v: Value = serde_json::from_str(&j.out).unwrap();
+        assert_eq!(v["code"], "family-not-first");
+        assert_eq!(j.code, 4);
+        for banned in BANNED {
+            assert!(
+                !r.err.contains(banned) && !j.out.replace("family-not-first", "").contains(banned)
+            );
+        }
+        assert!(!out.exists());
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-8, REQ-10, REQ-11, REQ-7
+#[test]
+fn the_errors_of_a_user_have_messages_for_radio_read() {
+    let _serial = serial();
+    let dir = scratch("messages");
+    let out = dir.join("image.out");
+    // no device
+    let none = Rig {
+        fake: FakeUsb::new(),
+        opens: Rc::new(Cell::new(0)),
+        on_open: Rc::new(RefCell::new(None)),
+    };
+    let r = none.go(&args(&out, &[]), None, None);
+    assert_eq!(
+        elines(&r.err).next().unwrap(),
+        "error: No supported Hytera radio found. Switch the radio on and connect it by USB."
+    );
+    assert!(
+        elines(&r.err).nth(1).unwrap().starts_with("detail: "),
+        "{}",
+        r.err
+    );
+    assert!(r.out.is_empty());
+    assert!(none.fake.outs().is_empty());
+    let j = none.go(&args(&out, &["--json"]), None, None);
+    let v: Value = serde_json::from_str(&j.out).unwrap();
+    assert_eq!(v["code"], "io");
+    assert!(v["detail"].as_str().unwrap().contains("238b"), "{v}");
+    assert_eq!(j.code, r.code);
+    // held interface, denied access
+    for (held, message) in [
+        (true, "The radio is in use by another program. Close the other program and try again."),
+        (false, "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again."),
+    ] {
+        let rig = good();
+        if held {
+            rig.fake.hold_interface(2);
+        } else {
+            rig.fake.deny_open(true);
+        }
+        let r = rig.go(&args(&out, &[]), None, None);
+        assert_eq!(elines(&r.err).next().unwrap(), format!("error: {message}"), "{}", r.err);
+        assert!(elines(&r.err).nth(1).unwrap().starts_with("detail: "));
+        assert!(rig.fake.outs().is_empty());
+        let j = rig.go(&args(&out, &["--json"]), None, None);
+        let v: Value = serde_json::from_str(&j.out).unwrap();
+        assert_eq!(v["message"], message);
+        assert!(v["detail"].is_string());
+        assert_eq!(v["code"], "io");
+    }
+    // no answer at identify (nothing answers), at connect and at a block
+    for (opcode, silent) in [(None, true), (Some(0x01C5), true), (Some(0x01D3), true)] {
+        let mut radio = FakeRadio::with_stream(MODEL, stream("image_a.stream"));
+        if let Some(opcode) = opcode {
+            radio.fail_at = Some(opcode);
+            radio.mode = Fail::Silent;
+        } else if silent {
+            radio.fail_at = Some(0x0205);
+            radio.mode = Fail::Silent;
+        }
+        let r = rig(radio, 0x0A11).go(&args(&out, &[]), None, None);
+        assert_ne!(r.code, 0);
+        assert_eq!(
+            elines(&r.err).next().unwrap(),
+            "error: The radio did not answer. Check that the radio is switched on and that the USB cable is connected, then try again.",
+            "{opcode:?}: {}",
+            r.err
+        );
+        assert!(r.err.contains("detail: "), "{}", r.err);
+        assert!(!out.exists());
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }

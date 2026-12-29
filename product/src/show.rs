@@ -13,8 +13,8 @@ use rigpack_cli::{ArgSpec, Call, CommandSpec, Extension, ValueType};
 use rigpack_codec::secrets::is_marker;
 use serde_json::{json, Map, Value};
 
+use crate::names;
 use hydra_pack::file::{parse, FileError, HeaderValue, VendorFile};
-use hydra_pack::layout::LayoutId;
 use hydra_pack::secret::render::{header_text, render, Audience, Options};
 use hydra_pack::tables::has_tables;
 
@@ -515,7 +515,7 @@ pub fn text_of(facts: &Value, doc: &Value) -> String {
             match map
                 .get("layout")
                 .and_then(Value::as_str)
-                .and_then(LayoutId::from_name)
+                .and_then(names::layout_of_user_name)
             {
                 None => "tables: none (the layout is not known)",
                 Some(l) if has_tables(l) && shared => "tables: left out of shared output",
@@ -608,6 +608,8 @@ pub fn run_show(call: &mut Call, path: &Path, shared: bool) -> u8 {
             );
         }
     };
+    // the pack's document with the user names; the pack still decides which layouts have tables
+    let doc = names::user_codeplug(&doc);
     let facts = file_facts(&file, bytes.len());
     let text = if call.json {
         let mut m = Map::new();

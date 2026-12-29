@@ -1,5 +1,5 @@
-//! The command `radio-read OUT` (capability `codeplug-read`): read the codeplug of the connected first-family radio and
-//! write the bare image to OUT.
+//! The command `radio-read OUT` (capability `codeplug-read`): read the codeplug of the connected radio of the series
+//! HP7/HM7 and write the bare image to OUT.
 //!
 //! The command checks OUT before it opens a device, and never overwrites a file. The kit's driver saves the packed
 //! stream and its sidecar in a backup folder: by default a new private folder in the system temporary folder, removed
@@ -16,30 +16,35 @@ use rigpack_io::report::{error_json, exit_of_code};
 use rigpack_io::PacketOpener;
 use serde_json::{json, Value};
 
+use crate::names;
 use hydra_pack::read::{read_codeplug, CodeplugRead, ReadError, ReadOptions, UsbSettings};
 
-/// The notice about the content of the files.
-pub const NOTICE: &str = "the image and the packed stream can hold passwords, keys and the serial number: keep them private";
+/// The notice about the content of the file.
+pub const NOTICE: &str =
+    "this file can hold passwords, keys and the serial number: keep it private";
+/// The notice about the content of the files, when the packed stream is kept too.
+pub const NOTICE_PACKED: &str =
+    "these files can hold passwords, keys and the serial number: keep them private";
 
 static ARGS: [ArgSpec; 3] = [
     ArgSpec::positional(
         "out",
         rigpack_cli::ValueType::Path,
-        "The file for the bare image; it must not exist",
+        "The new file for the codeplug; it must not exist",
     ),
     ArgSpec::flag(
         "allow-untested-model",
-        "Read a model whose status is unverified or unknown (this run only; a family that is not known is refused)",
+        "Read a model that is not tested with hydra yet (this run only; a radio whose series is not known is refused)",
     ),
     ArgSpec::flag(
         "keep-packed",
-        "Keep the packed stream and its sidecar in the backup folder of the product",
+        "Keep the packed stream and its sidecar in the backup folder of hydra",
     ),
 ];
 
 static SPEC: CommandSpec = CommandSpec {
     name: "radio-read",
-    help: "Read the codeplug of the connected radio of the first family and write the bare image to OUT (read-only; Ctrl-C waits for the radio and then ends the run)",
+    help: "Read the codeplug of the connected radio and save it to OUT (read-only; Ctrl-C waits for the radio and then stops the read)",
     args: &ARGS,
     rest: false,
 };
@@ -290,54 +295,69 @@ fn write_failed_message(out: &Path, failure: &WriteFailure, packed: Option<&Path
 }
 
 fn report_text(done: &CodeplugRead, out: &Path, packed: Option<&Path>) -> String {
-    let identity = &done.identity;
-    let mut text = format!(
-        "model: {}\nfirmware: {}\nfamily: {}\nmodel status: {}\nimage size: {}\nlayout: {}\nimage file: {}\n",
-        identity.model,
-        identity.firmware.as_deref().unwrap_or("not known"),
-        identity.family.name(),
-        identity.model_status.name(),
-        done.image.len(),
-        done.layout,
+    let mut text = names::identity_text(&done.identity);
+    text.push_str(&format!(
+        "size: {}\nsaved to: {}\n",
+        names::size_text(done.image.len()),
         out.display(),
-    );
+    ));
     if let Some(packed) = packed {
-        text.push_str(&format!("packed stream: {}\n", packed.display()));
+        text.push_str(&format!("packed stream kept at: {}\n", packed.display()));
     }
-    text.push_str(&format!("note: {NOTICE}\n"));
+    text.push_str(&format!("note: {}\n", notice(packed.is_some())));
     text
 }
 
+fn notice(packed: bool) -> &'static str {
+    if packed {
+        NOTICE_PACKED
+    } else {
+        NOTICE
+    }
+}
+
 fn report_json(done: &CodeplugRead, out: &Path, packed: Option<&Path>) -> Value {
-    let identity = &done.identity;
-    let mut v = json!({
-        "model": identity.model,
-        "firmware": identity.firmware,
-        "family": identity.family.name(),
-        "model_status": identity.model_status.name(),
-        "image_size": done.image.len(),
-        "layout": done.layout,
-        "image_file": out.display().to_string(),
-    });
-    if let (Some(packed), Some(o)) = (packed, v.as_object_mut()) {
-        o.insert(
+    let mut members = names::identity_members(&done.identity);
+    members.insert("image_size".to_string(), json!(done.image.len()));
+    members.insert("layout".to_string(), json!(names::layout_name(done.layout)));
+    members.insert("image_file".to_string(), json!(out.display().to_string()));
+    if let Some(packed) = packed {
+        members.insert(
             "packed_stream".to_string(),
             json!(packed.display().to_string()),
         );
     }
-    v
+    Value::Object(members)
 }
 
 /// Report an error that is not a driver error: the code, the message and the hints.
 fn refused(call: &mut Call, code: &str, message: &str, hints: &[&str], exit: u8) -> u8 {
+    refused_with(call, code, message, None, hints, exit)
+}
+
+/// Report an error with a user message and, when there is one, the technical text as detail.
+fn refused_with(
+    call: &mut Call,
+    code: &str,
+    message: &str,
+    detail: Option<&str>,
+    hints: &[&str],
+    exit: u8,
+) -> u8 {
     if call.json {
         let mut v = json!({"code": code, "message": message});
+        if let Some(detail) = detail {
+            v["detail"] = json!(detail);
+        }
         if !hints.is_empty() {
             v["hints"] = json!(hints);
         }
         let _ = writeln!(call.out, "{v}");
     } else {
         let _ = writeln!(call.err, "error: {message}");
+        if let Some(detail) = detail {
+            let _ = writeln!(call.err, "detail: {detail}");
+        }
         for hint in hints {
             let _ = writeln!(call.err, "hint: {hint}");
         }
@@ -348,25 +368,58 @@ fn refused(call: &mut Call, code: &str, message: &str, hints: &[&str], exit: u8)
 fn read_failed(call: &mut Call, error: &ReadError, keep: bool) -> u8 {
     let hints = error.hints();
     if let Some(driver) = error.driver_error() {
+        let message = names::driver_message(driver);
         if call.json {
             let mut v = error_json(driver);
+            if let (Some(message), Some(o)) = (&message, v.as_object_mut()) {
+                o.insert("message".to_string(), json!(message));
+                o.insert("detail".to_string(), json!(error.to_string()));
+            }
             if !hints.is_empty() {
                 v["hints"] = json!(hints);
             }
             let _ = writeln!(call.out, "{v}");
         } else {
-            let _ = writeln!(call.err, "error: {error}");
+            match &message {
+                Some(message) => {
+                    let _ = writeln!(call.err, "error: {message}");
+                    let _ = writeln!(call.err, "detail: {error}");
+                }
+                None => {
+                    let _ = writeln!(call.err, "error: {error}");
+                }
+            }
             for hint in &hints {
                 let _ = writeln!(call.err, "hint: {hint}");
             }
         }
         return exit_of_code(driver.code());
     }
-    let (code, exit) = match error {
-        ReadError::FamilyNotFirst { .. } => ("family-not-first", 4),
-        ReadError::Untested { .. } => ("model-untested", 4),
-        _ => ("image-invalid", 1),
-    };
+    match error {
+        ReadError::FamilyNotFirst { model, .. } => {
+            let detail = names::detail_series_not_known(model);
+            return refused_with(
+                call,
+                "family-not-first",
+                names::MSG_SERIES_NOT_KNOWN,
+                Some(&detail),
+                &hints,
+                4,
+            );
+        }
+        ReadError::Untested { model, .. } => {
+            return refused_with(
+                call,
+                "model-untested",
+                &names::msg_untested(model),
+                Some(&error.to_string()),
+                &hints,
+                4,
+            );
+        }
+        _ => {}
+    }
+    let (code, exit) = ("image-invalid", 1);
     let mut message = error.to_string();
     if let (true, ReadError::Image { stream_path, .. }) = (keep, error) {
         message.push_str(&format!(
@@ -406,8 +459,9 @@ impl Extension for RadioRead {
         );
         // OUT is checked before a device is opened, and a file that exists is never overwritten.
         if std::fs::symlink_metadata(&out).is_ok() {
-            let message = format!("{} exists; it is not overwritten", out.display());
-            return refused(call, "out-exists", &message, &[], 1);
+            let detail = format!("{} exists; it is not overwritten", out.display());
+            let message = names::msg_out_exists(&out.display().to_string());
+            return refused_with(call, "out-exists", &message, Some(&detail), &[], 1);
         }
         if let Err(message) = check_parent(&out) {
             return refused(call, "out-folder", &message, &[], 1);
@@ -486,7 +540,7 @@ impl Extension for RadioRead {
                     Ok(()) => {
                         if call.json {
                             let _ = writeln!(call.out, "{}", report_json(&done, &out, packed));
-                            let _ = writeln!(call.err, "note: {NOTICE}");
+                            let _ = writeln!(call.err, "note: {}", notice(packed.is_some()));
                         } else {
                             let _ = call
                                 .out

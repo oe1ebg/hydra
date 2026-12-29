@@ -5,10 +5,11 @@
 //! before it opens a device. Its kit holds no file format, so no built-in file command decodes an image. One kit gap
 //! stays open: the error of `capture export` quotes a part of a file that is not a capture (`product-cli` H13.3).
 //!
-//! `radio-info` is a kit extension: it runs the pack's identify function with the pack's opener, and shows the model,
-//! the firmware, the family and the model status. It is not offered over MCP. `show` is in the module [`show`], and
+//! `radio-info` is a kit extension: it runs the pack's identify function with the pack's opener, and shows the radio,
+//! the model text, the series, the firmware and the status. It is not offered over MCP. `show` is in the module [`show`], and
 //! `radio-read` in the module [`read`].
 
+pub mod names;
 pub mod read;
 pub mod show;
 
@@ -25,7 +26,7 @@ pub static KIT: Kit = Kit::new(&[]);
 
 static RADIO_INFO_SPEC: CommandSpec = CommandSpec {
     name: "radio-info",
-    help: "Read the identity of the connected radio: model, firmware, family and model status (read-only)",
+    help: "Show the connected radio: name, model text, series, firmware and status (read-only)",
     args: &[],
     rest: false,
 };
@@ -52,32 +53,30 @@ impl RadioInfo {
     }
 }
 
-/// The text of an identity: one line each for model, firmware, family and model status.
+/// The text of an identity: five lines (radio, model text, series, firmware, status).
 pub fn identity_text(identity: &RadioIdentity) -> String {
-    format!(
-        "model: {}\nfirmware: {}\nfamily: {}\nmodel status: {}\n",
-        identity.model,
-        identity.firmware.as_deref().unwrap_or("not known"),
-        identity.family.name(),
-        identity.model_status.name(),
-    )
+    names::identity_text(identity)
 }
 
-/// The JSON of an identity: one object with exactly four members.
+/// The JSON of an identity: one object with exactly five members.
 pub fn identity_json(identity: &RadioIdentity) -> serde_json::Value {
-    json!({
-        "model": identity.model,
-        "firmware": identity.firmware,
-        "family": identity.family.name(),
-        "model_status": identity.model_status.name(),
-    })
+    serde_json::Value::Object(names::identity_members(identity))
 }
 
-/// Report a driver error: the kit's error object on stdout with `--json`, the message on stderr otherwise. The exit
-/// code is the one that the kit gives for the code of the error.
+/// Report a driver error: a user message and the kit's text as detail for the errors that a user can meet, the kit's
+/// text alone for the others. The exit code is the one that the kit gives for the code of the error.
 fn failed(call: &mut Call, error: &DriverError) -> u8 {
+    let message = names::driver_message(error);
     if call.json {
-        let _ = writeln!(call.out, "{}", error_json(error));
+        let mut v = error_json(error);
+        if let (Some(message), Some(o)) = (&message, v.as_object_mut()) {
+            o.insert("detail".to_string(), json!(error.to_string()));
+            o.insert("message".to_string(), json!(message));
+        }
+        let _ = writeln!(call.out, "{v}");
+    } else if let Some(message) = message {
+        let _ = writeln!(call.err, "error: {message}");
+        let _ = writeln!(call.err, "detail: {error}");
     } else {
         let _ = writeln!(call.err, "error: {error}");
     }

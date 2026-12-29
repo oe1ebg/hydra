@@ -339,35 +339,43 @@ impl Read for ChanRead {
     }
 }
 
-// REQ-14, REQ-16
+// REQ-2
 #[test]
-fn radio_info_shows_the_identity_as_four_lines() {
+fn radio_info_shows_the_identity_as_five_lines() {
     let _fake = plug(Wrong::Nothing);
     let result = go(&FAKE_PRODUCT, &["radio-info"]);
     assert_eq!(result.code, 0, "{}", result.err);
     let lines: Vec<&str> = result.out.lines().collect();
-    assert_eq!(lines.len(), 4, "{}", result.out);
-    assert_eq!(lines[0], format!("model: {MODEL}"));
-    assert_eq!(lines[1], "firmware: not known");
-    assert_eq!(lines[2], "family: not known");
-    assert_eq!(lines[3], "model status: unknown");
+    assert_eq!(lines.len(), 5, "{}", result.out);
+    assert_eq!(lines[0], format!("radio: {MODEL}"));
+    assert_eq!(lines[1], format!("model text: {MODEL}"));
+    assert_eq!(lines[2], "series: not known");
+    assert_eq!(lines[3], "firmware: not known");
+    assert_eq!(lines[4], "status: not tested with hydra yet");
     assert!(result.err.is_empty());
 }
 
-// REQ-16
+// REQ-2
 #[test]
-fn the_json_output_is_one_object_with_four_members() {
+fn the_json_output_is_one_object_with_five_members() {
     let _fake = plug(Wrong::Nothing);
     let result = go(&FAKE_PRODUCT, &["--json", "radio-info"]);
     assert_eq!(result.code, 0, "{}", result.err);
     assert_eq!(result.out.lines().count(), 1);
     let value: Value = serde_json::from_str(&result.out).unwrap();
-    let members: Vec<&String> = value.as_object().unwrap().keys().collect();
-    assert_eq!(members.len(), 4);
+    let mut members: Vec<&str> = value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|k| k.as_str())
+        .collect();
+    members.sort_unstable();
+    assert_eq!(members, ["firmware", "model", "radio", "series", "status"]);
+    assert_eq!(value["radio"], MODEL);
     assert_eq!(value["model"], MODEL);
     assert_eq!(value["firmware"], Value::Null);
-    assert_eq!(value["family"], "not known");
-    assert_eq!(value["model_status"], "unknown");
+    assert_eq!(value["series"], Value::Null);
+    assert_eq!(value["status"], "unknown");
 }
 
 // REQ-16, REQ-17
@@ -384,7 +392,7 @@ fn an_error_goes_to_stderr_in_text_mode_and_to_stdout_as_the_kits_object_with_js
     assert!(json.err.is_empty(), "{}", json.err);
     let value: Value = serde_json::from_str(&json.out).unwrap();
     assert_eq!(value["code"], "machine-failed");
-    assert!(value["message"].as_str().unwrap().contains("query_block"));
+    assert!(value["detail"].as_str().unwrap().contains("query_block"));
     assert_eq!(json.code, exit_of_code("machine-failed"));
     assert_eq!(text.code, json.code);
 }
@@ -411,8 +419,8 @@ fn the_exit_code_of_a_driver_error_is_the_kits_code_for_it() {
 fn an_identity_that_is_not_verified_or_has_no_family_exits_with_0() {
     let _fake = plug(Wrong::Nothing);
     let result = go(&FAKE_PRODUCT, &["radio-info"]);
-    assert!(result.out.contains("family: not known"));
-    assert!(result.out.contains("model status: unknown"));
+    assert!(result.out.contains("series: not known"));
+    assert!(result.out.contains("status: not tested with hydra yet"));
     assert_eq!(result.code, 0);
 }
 
@@ -554,4 +562,158 @@ fn the_kit_holds_no_pack_so_no_file_command_decodes_an_image() {
     assert!(PRODUCT.radios.is_empty());
     let result = go(&PRODUCT, &["detect", "no-such-file"]);
     assert_ne!(result.code, 0);
+}
+
+/// Banned phrases of the user output (REQ-5).
+const BANNED: [&str; 5] = [
+    "first family",
+    "older family",
+    "first_family",
+    "older_family",
+    "older_variant",
+];
+
+// REQ-5, REQ-6
+#[test]
+fn the_help_and_the_output_use_the_user_words() {
+    let help = go(&PRODUCT, &["radio-info", "--help"]);
+    assert_eq!(help.code, 0);
+    assert!(
+        help.out.contains(
+            "Show the connected radio: name, model text, series, firmware and status (read-only)"
+        ),
+        "{}",
+        help.out
+    );
+    let program = go(&PRODUCT, &["--help"]);
+    for text in [&help.out, &program.out] {
+        let lower = text.to_lowercase();
+        for banned in BANNED {
+            assert!(!lower.contains(banned), "{banned}: {text}");
+        }
+    }
+    assert!(!help.out.to_lowercase().contains("frame"), "{}", help.out);
+    let _fake = plug(Wrong::Nothing);
+    for args in [vec!["radio-info"], vec!["--json", "radio-info"]] {
+        let result = go(&FAKE_PRODUCT, &args);
+        for banned in BANNED {
+            assert!(!result.out.contains(banned), "{banned}: {}", result.out);
+        }
+        assert!(!result.out.lines().any(|l| l.ends_with(": first")));
+    }
+}
+
+// REQ-7, REQ-8, REQ-10, REQ-11, REQ-14
+#[test]
+fn the_errors_of_a_user_have_a_message_and_a_detail() {
+    type Setup = Box<dyn Fn(&FakeUsb)>;
+    let cases: Vec<(&str, Setup, &str, &str, &str)> = vec![
+        (
+            "no device",
+            Box::new(|_| {}),
+            "No supported Hytera radio found. Switch the radio on and connect it by USB.",
+            "io",
+            "238b",
+        ),
+        (
+            "held",
+            Box::new(|f| {
+                f.plug(VENDOR, FIRST, 512);
+                f.hold_interface(2);
+            }),
+            "The radio is in use by another program. Close the other program and try again.",
+            "io",
+            "held",
+        ),
+        (
+            "denied open",
+            Box::new(|f| {
+                f.plug(VENDOR, FIRST, 512);
+                f.deny_open(true);
+            }),
+            "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again.",
+            "io",
+            "permission",
+        ),
+        (
+            "denied claim",
+            Box::new(|f| {
+                f.plug(VENDOR, FIRST, 512);
+                f.deny_claim(true);
+            }),
+            "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again.",
+            "io",
+            "permission",
+        ),
+    ];
+    for (name, setup, message, code, detail_has) in cases {
+        let fake = FakeUsb::new();
+        setup(&fake);
+        FAKE.with(|f| *f.borrow_mut() = Some(fake.clone()));
+        let text = go(&FAKE_PRODUCT, &["radio-info"]);
+        assert!(text.out.is_empty(), "{name}");
+        let lines: Vec<&str> = text.err.lines().collect();
+        assert_eq!(
+            lines[0],
+            format!("error: {message}"),
+            "{name}: {}",
+            text.err
+        );
+        assert!(lines[1].starts_with("detail: "), "{name}: {}", text.err);
+        assert!(lines[1].contains(detail_has), "{name}: {}", text.err);
+        assert!(fake.outs().is_empty(), "{name}: a frame was sent");
+        let json = go(&FAKE_PRODUCT, &["--json", "radio-info"]);
+        let value: Value = serde_json::from_str(&json.out).unwrap();
+        assert_eq!(value["code"], code, "{name}");
+        assert_eq!(value["message"], message, "{name}");
+        assert!(
+            value["detail"].as_str().unwrap().contains(detail_has),
+            "{name}"
+        );
+        assert_eq!(json.code, text.code, "{name}");
+        assert_eq!(json.code, exit_of_code(code), "{name}");
+        for banned in BANNED {
+            assert!(
+                !text.err.contains(banned) && !json.out.contains(banned),
+                "{name}"
+            );
+        }
+    }
+}
+
+// REQ-11
+#[test]
+fn a_radio_that_does_not_answer_gives_the_message_and_keeps_the_code() {
+    let _fake = plug(Wrong::Silent);
+    let text = go(&FAKE_PRODUCT, &["radio-info"]);
+    assert!(text.out.is_empty());
+    assert!(
+        text.err.starts_with("error: The radio did not answer. Check that the radio is switched on and that the USB cable is connected, then try again.\ndetail: "),
+        "{}",
+        text.err
+    );
+    assert!(text.err.contains("query_block"), "{}", text.err);
+    let _fake = plug(Wrong::Silent);
+    let json = go(&FAKE_PRODUCT, &["--json", "radio-info"]);
+    let value: Value = serde_json::from_str(&json.out).unwrap();
+    assert_eq!(value["code"], "machine-failed");
+    assert!(value["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("The radio did not answer."));
+    assert!(value["detail"].as_str().unwrap().contains("query_block"));
+    assert_eq!(json.code, exit_of_code("machine-failed"));
+}
+
+// REQ-7
+#[test]
+fn an_error_without_a_user_message_keeps_its_output() {
+    let _fake = plug(Wrong::Status(9));
+    let text = go(&FAKE_PRODUCT, &["radio-info"]);
+    assert!(text.err.starts_with("error: "), "{}", text.err);
+    assert!(!text.err.contains("detail:"), "{}", text.err);
+    let _fake = plug(Wrong::Status(9));
+    let json = go(&FAKE_PRODUCT, &["--json", "radio-info"]);
+    let value: Value = serde_json::from_str(&json.out).unwrap();
+    assert!(value.get("detail").is_none(), "{}", json.out);
 }
