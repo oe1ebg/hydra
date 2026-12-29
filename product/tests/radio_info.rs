@@ -518,6 +518,13 @@ fn the_built_in_radio_commands_refuse_before_they_open_a_device() {
         vec!["write", "--live"],
         vec!["restore"],
         vec!["identify", "--pack", "hydra.hytera"],
+        vec![
+            "report",
+            "--radio",
+            "hydra.hytera",
+            "--out",
+            "no-such-dir/report.out",
+        ],
     ] {
         let mut io = RadioIo::system();
         let counter = opens.clone();

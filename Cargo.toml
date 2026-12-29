@@ -10,11 +10,11 @@ publish = false
 
 # The kit. Every rigpack crate uses this one commit (AGENTS.md, "What this is"). A pin change is its own commit.
 [workspace.dependencies]
-rigpack-codec = { git = "https://github.com/oe1ebg/rigpack", rev = "c407551cbeac827a5442c35ee7f1d13a880d71a1" }
-rigpack-io = { git = "https://github.com/oe1ebg/rigpack", rev = "c407551cbeac827a5442c35ee7f1d13a880d71a1", default-features = false }
-rigpack-cli = { git = "https://github.com/oe1ebg/rigpack", rev = "c407551cbeac827a5442c35ee7f1d13a880d71a1" }
-rigpack-spec = { git = "https://github.com/oe1ebg/rigpack", rev = "c407551cbeac827a5442c35ee7f1d13a880d71a1" }
-rigpack-proto = { git = "https://github.com/oe1ebg/rigpack", rev = "c407551cbeac827a5442c35ee7f1d13a880d71a1" }
+rigpack-codec = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b" }
+rigpack-io = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b", default-features = false }
+rigpack-cli = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b" }
+rigpack-spec = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b" }
+rigpack-proto = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

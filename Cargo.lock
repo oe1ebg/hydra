@@ -705,7 +705,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rigpack-cli"
 version = "0.2.0"
-source = "git+https://github.com/oe1ebg/rigpack?rev=c407551cbeac827a5442c35ee7f1d13a880d71a1#c407551cbeac827a5442c35ee7f1d13a880d71a1"
+source = "git+https://github.com/oe1ebg/rigpack?rev=daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b#daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b"
 dependencies = [
  "clap",
  "getrandom",
@@ -723,7 +723,7 @@ dependencies = [
 [[package]]
 name = "rigpack-codec"
 version = "0.2.0"
-source = "git+https://github.com/oe1ebg/rigpack?rev=c407551cbeac827a5442c35ee7f1d13a880d71a1#c407551cbeac827a5442c35ee7f1d13a880d71a1"
+source = "git+https://github.com/oe1ebg/rigpack?rev=daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b#daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b"
 dependencies = [
  "base64",
  "flate2",
@@ -738,7 +738,7 @@ dependencies = [
 [[package]]
 name = "rigpack-io"
 version = "0.2.0"
-source = "git+https://github.com/oe1ebg/rigpack?rev=c407551cbeac827a5442c35ee7f1d13a880d71a1#c407551cbeac827a5442c35ee7f1d13a880d71a1"
+source = "git+https://github.com/oe1ebg/rigpack?rev=daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b#daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b"
 dependencies = [
  "nusb",
  "rigpack-codec",
@@ -753,7 +753,7 @@ dependencies = [
 [[package]]
 name = "rigpack-proto"
 version = "0.2.0"
-source = "git+https://github.com/oe1ebg/rigpack?rev=c407551cbeac827a5442c35ee7f1d13a880d71a1#c407551cbeac827a5442c35ee7f1d13a880d71a1"
+source = "git+https://github.com/oe1ebg/rigpack?rev=daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b#daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b"
 dependencies = [
  "regex",
  "rigpack-spec",
@@ -765,7 +765,7 @@ dependencies = [
 [[package]]
 name = "rigpack-spec"
 version = "0.2.0"
-source = "git+https://github.com/oe1ebg/rigpack?rev=c407551cbeac827a5442c35ee7f1d13a880d71a1#c407551cbeac827a5442c35ee7f1d13a880d71a1"
+source = "git+https://github.com/oe1ebg/rigpack?rev=daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b#daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b"
 dependencies = [
  "regex",
  "serde",
