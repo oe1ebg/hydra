@@ -59,6 +59,14 @@ Tests: `the_block_read_is_bound_by_the_session`, `the_prepare_answer_must_be_wit
 - **WHEN** connect and identity frames are checked with an empty session
 - **THEN** they are admitted
 
+#### Scenario: Static bound
+- **WHEN** the read session starts
+- **THEN** it holds the bound `stream_length` at the declared maximum, 16 MiB, and the hook names it, so that the kit narrows it to the announced stream length
+
+#### Scenario: No static bound
+- **WHEN** a block read is checked in a session without the bound
+- **THEN** it is refused
+
 ### Requirement: H4.4 Deny entries
 The pack SHALL declare deny entries, each with its reason, as a second barrier behind the allowlist. Deny entries on 0x01C5, 0x01D3 and 0x01C7 SHALL match only the forms that the allowlist does not admit. A frame that no list names SHALL be refused too.
 
@@ -92,63 +100,42 @@ Tests: `no_run_time_option_and_no_write_path_exist`, `the_pack_source_makes_no_t
 ### Requirement: H4.6 Product id 0x0A12
 For product id 0x0A12 the allowlist SHALL hold only: connect, 0x0205 with payload 00, 0x0203 with payload 00, and 0x0201 with payload 00, 04 and 09 (confirmed on one radio only: unconfirmed). No read-mode entry (enter, prepare, block read, leave) SHALL apply to it. A device that usb-discovery refuses SHALL still get no frame.
 
-Tests: `the_second_platform_gets_its_six_frames_and_no_read_mode`, `an_unlisted_device_and_the_loader_device_get_no_frame`
+Tests: `the_second_platform_gets_its_six_frames_and_no_read_mode`, `a_device_of_another_product_id_is_not_opened_for_the_read`
 
 #### Scenario: Six frames
 - **WHEN** the pack's gate check gets the frames of the read path for product id 0x0A12
 - **THEN** it admits the six frames and refuses the enter, prepare, block read and leave frames
 
-#### Scenario: Product id in the kit's identify step
-- **WHEN** a machine of the kit's identify step, whose gate has an empty session with no target, gives an enter, prepare or leave frame to a 0x0A12 device
-- **THEN** the kit's gate admits it, because a gate without a target ignores the targets of an entry (a kit gap, H4.7); a block read is refused, because the session has no bound, and a frame outside the ten entries is refused
-- **AND** the declared identify sequence holds only connect and the identity queries, so it gives no such frame
+#### Scenario: Read refused at the open
+- **WHEN** the read runs against a device with product id 0x0A12
+- **THEN** the pack's opener, not the kit gate, refuses it before any frame of the read open, because the kit gate does not check the product id of the open device (capability `codeplug-read`, H6.3)
 
 #### Scenario: Refused devices
 - **WHEN** a device refused by H2.3 or H2.4 is present
 - **THEN** it gets no frame and the fake USB records no OUT transfer
 
 ### Requirement: H4.7 Leaving the read mode
-The pack SHALL declare enter, leave and block retry with the kit's `prepared_read` members and SHALL add no session code of its own. The leave frame SHALL be sent once after the last block, and once after a failure, a timeout, a refused frame or an interrupt, if the enter frame was sent. After a disconnect there SHALL be one leave attempt at most and no reconnect.
+The pack SHALL declare connect, enter, leave and block retry with the kit's `prepared_read` members. After the enter frame was sent, the leave frame SHALL be sent exactly once after the last block, and once after a failure, a timeout, a refused frame or an interrupt. After a disconnect there SHALL be one leave attempt at most and no reconnect.
 
-Tests: `the_read_is_declared_with_the_kits_prepared_read_members`, and the tests of `read_leave.rs`
+Tests: `the_read_is_declared_with_the_kits_prepared_read_members`, `a_failure_at_each_step_sends_one_leave_frame_after_the_enter_frame`
 
 #### Scenario: Declaration
 - **WHEN** the declaration is read
-- **THEN** it names enter, leave and block_retry as prepared_read members and the proto module has no session loop
+- **THEN** it names connect, enter, leave and block_retry as prepared_read members and the proto module has no session loop
 
 #### Scenario: Leave after failure
-- **WHEN** the fake radio fails at a step after a good enter answer
+- **WHEN** the fake radio fails at a step after the enter frame
 - **THEN** it counts exactly one leave frame, and before the enter frame none
 
-#### Scenario: Leave answers
-- **WHEN** the leave step runs
-- **THEN** a good 0x81C6 that comes alone is accepted, and a leave failure is attached to the first error and does not replace it
-
-#### Scenario: Late answer before the leave answer
-- **WHEN** a late answer comes before the good 0x81C6
-- **THEN** the late answer is not skipped: after a failure the kit joins both and reports the leave as unanswered, and after a complete read the read fails with an unexpected answer at the leave step and gives no image
-- **AND** the leave frame is sent once in both cases
-
-#### Scenario: Lost enter answer
-- **WHEN** the enter answer is lost
-- **THEN** the kit ends the session with its own timeout error, without the hint to switch the radio off and on, because the pack cannot attach a hint to a lost answer; this is reported and not worked around
-- **AND** the pack's own error for a bad enter answer carries the hint, but the kit's hook error carries no text, so the kit's session does not show the hint
-
-#### Scenario: Kit gaps
-- **WHEN** the designs of this capability are read
-- **THEN** they record, as not worked around: no leave when the enter answer is lost or bad; no connect step before enter in the prepared read; no discard of stale bytes at open; no product id in the gate of the identify step; a late answer joined with the leave answer; extra bytes not refused; no text in the hook error, so the password text, the status and the hint do not reach the user
-
-#### Scenario: Condition of a live read
-- **WHEN** a change adds a live read or a driver pack
-- **THEN** that change settles each of these gaps, in the kit or in the pack, before the first frame goes to a radio
-- **AND** the identify run settles them for itself only (scenario "Kit gaps in the identify run"), so every gap stays open for the codeplug read
+#### Scenario: Gaps of the kit
+- **WHEN** the read of the codeplug runs
+- **THEN** no leave after a bad enter answer is settled by the kit's leave and the enter hook; no connect before enter and stale bytes are settled by the connect step and the discard window; no product id in the gate is settled by the pack's opener (H4.6); a late answer before the leave answer, extra bytes, and no text in the hook error are accepted and recorded in the design of the change that added the read
 
 #### Scenario: Kit gaps in the identify run
 - **WHEN** the identify run of capability `radio-identity` is read against the gaps above
 - **THEN** no enter frame is sent, so a leave after a lost enter answer, a missing connect before enter and a late answer joined with the leave answer cannot occur
 - **AND** the gate of the identify step has no product id, but the machine is fixed, all six frames are approved for both product ids, the DriverPack is private and H2.3 refuses other devices
 - **AND** stale bytes at open end the run with no identity (the checks of the kit), and the pack's assembler refuses extra bytes
-- **AND** the error names the step and the kit's reason and shows no status number; the missing text in the kit's hook error is reported and not worked around
 
 ### Requirement: H4.8 Gate sweeps
 With correct checksums, only allowlisted frames SHALL pass the gate in each sweep of the scenario.

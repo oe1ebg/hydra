@@ -1,13 +1,15 @@
-//! The product of hydra (capability `product-cli`): the kit's command line layer with two read-only commands of the
-//! Hytera pack: `radio-info` for a connected radio and `show` for a file.
+//! The product of hydra (capability `product-cli`): the kit's command line layer with three read-only commands of the
+//! Hytera pack: `radio-info` and `radio-read` for a connected radio and `show` for a file.
 //!
 //! The product has no radio of its own in the kit's sense (`radios` is empty), so every built-in radio command refuses
 //! before it opens a device. Its kit holds no file format, so no built-in file command decodes an image. One kit gap
 //! stays open: the error of `capture export` quotes a part of a file that is not a capture (`product-cli` H13.3).
 //!
 //! `radio-info` is a kit extension: it runs the pack's identify function with the pack's opener, and shows the model,
-//! the firmware, the family and the model status. It is not offered over MCP. `show` is in the module [`show`].
+//! the firmware, the family and the model status. It is not offered over MCP. `show` is in the module [`show`], and
+//! `radio-read` in the module [`read`].
 
+pub mod read;
 pub mod show;
 
 use rigpack_cli::{Call, CommandSpec, Extension, Product};
@@ -110,6 +112,7 @@ impl Extension for RadioInfo {
 
 static RADIO_INFO: RadioInfo = RadioInfo::system();
 static SHOW: show::Show = show::Show;
+static RADIO_READ: read::RadioRead = read::RadioRead;
 
 /// The product: the name, the version, the empty kit, `radio-info`, `show` and no radio.
 pub static PRODUCT: Product = Product {
@@ -117,7 +120,7 @@ pub static PRODUCT: Product = Product {
     version: env!("CARGO_PKG_VERSION"),
     about: "Hytera radios on the rigpack kit",
     kit: &KIT,
-    extensions: &[&RADIO_INFO, &SHOW],
+    extensions: &[&RADIO_INFO, &SHOW, &RADIO_READ],
     radios: &[],
 };
 

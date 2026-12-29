@@ -1,5 +1,5 @@
 {
- "schema_version": "1.1.0",
+ "schema_version": "1.3.0",
  "spec_version": "0.1.0",
  "usb": {
   "match": {
@@ -158,12 +158,14 @@
   "block_size": 1500,
   "enter_step": "enter",
   "leave_step": "leave",
+  "connect_step": "connect",
+  "discard_ms": 50,
   "block_retry": {
    "limit": 2,
    "pause_ms": 50,
    "window_ms": 50
   },
-  "doc": "The read of the first family: enter the read mode, prepare, read blocks of 1500 bytes up to the stream length of the prepare answer (accepted from 1 to 16 MiB), then leave. The block read is repeated after a lost or damaged answer, at most twice, 50 ms apart. The wait, the size limits and the repeat are design values that the owner accepted.",
+  "doc": "The read of the first family, on its own open of the device: drop the bytes received in the first 50 ms, connect, enter the read mode, prepare, read blocks of 1500 bytes up to the stream length of the prepare answer (accepted from 1 to 16 MiB), then leave. The block read is repeated after a lost or damaged answer, at most twice, 50 ms apart. The wait, the size limits, the repeat and the 50 ms drop window are design values that the owner accepted.",
   "evidence": "E",
   "source": [
    "radio"

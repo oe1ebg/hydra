@@ -1,0 +1,20 @@
+[
+{"file": "cover_far.image", "sha256": "affd676474fee90257a58d2e9ec7000c5d5f1ffe906bffd5bd7d7b6fef05dfb0", "description": "the image of cover_far.stream"},
+{"file": "cover_far.stream", "sha256": "c2df491c364a0dbdcbdf8d2548f164453083a551111fa25360dc94cd0e816a7d", "description": "a distance of 70 000"},
+{"file": "cover_marker.image", "sha256": "ab0ca276245c29a28357cd2de97f63e8f9f7459de30fe533c2ca7156e7d9fb24", "description": "the image of cover_marker.stream"},
+{"file": "cover_marker.stream", "sha256": "faf0c75b55d5a6726647356c83e9b80d3a50573a463df9bd78ca890ed1682609", "description": "every symbol type, with an end marker"},
+{"file": "cover_ops.image", "sha256": "ab0ca276245c29a28357cd2de97f63e8f9f7459de30fe533c2ca7156e7d9fb24", "description": "the image of cover_ops.stream"},
+{"file": "cover_ops.stream", "sha256": "ad1252e96f76f09e266a321537de13ee0a682c3027a7998d34163e7c8d686fd0", "description": "every symbol type"},
+{"file": "cover_small_dict.image", "sha256": "35173d918440b9bed345ccaa1130010e834e103d5cf7c4e0fa8aa1b5e7485c0a", "description": "the image of cover_small_dict.stream"},
+{"file": "cover_small_dict.stream", "sha256": "b154fb276ca5c504cf3865946b17740e25e464fa16884432023229bde8515fef", "description": "an image larger than its dictionary"},
+{"file": "flips.json", "sha256": "7a4dab51c2836c1265bbf17081fda0a041c17853d8831c25c97f35e109550783", "description": "one changed byte per entry, with the result of the standard library"},
+{"file": "image_a.image", "sha256": "5d7e03f21f81d3fbf25e72821ae3395b862ac2695839a1584760001f5cab665a", "description": "the image of image_a.stream"},
+{"file": "image_a.stream", "sha256": "16d7cad19794bcb713656614809e5e0546ba99b82d8d69e7050f6d9d8c288fe2", "description": "first-family model, not listed"},
+{"file": "image_a_marker.image", "sha256": "5d7e03f21f81d3fbf25e72821ae3395b862ac2695839a1584760001f5cab665a", "description": "the image of image_a_marker.stream"},
+{"file": "image_a_marker.stream", "sha256": "a11eda71d9a78a478947da985b989d58a3f655af6fc5f071b000723c7656a60b", "description": "own encoder, with an end marker"},
+{"file": "image_a_stdlib.stream", "sha256": "a33acf0d0c5a47fea95f0ce9d57eba8098ec75a52d26a25b30bc85c63e401e43", "description": "standard library, with an end marker (fixed input)"},
+{"file": "image_listed.image", "sha256": "57e648183bf9981c49bc7a9588174a123214978eb2312ea352f5f5b08dc3daa9", "description": "the image of image_listed.stream"},
+{"file": "image_listed.stream", "sha256": "c2d63d69888ae9212c6e6b31f5c7dfc7cc4be3ee4a2202df7bccd57e0b112af3", "description": "listed model of 28 bytes, no zero byte"},
+{"file": "image_table.image", "sha256": "116c0ae3f32bba576625af43e6fc5dc4478e970bb664d2efcb7b7b3f352ace4e", "description": "the image of image_table.stream"},
+{"file": "image_table.stream", "sha256": "c13bbfdac1b495ea582b372954c2d6817331126d61eae26a7154ce90f3aad9f7", "description": "one byte more than the module table gives"}
+]

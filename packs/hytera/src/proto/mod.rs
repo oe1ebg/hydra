@@ -3,8 +3,9 @@
 //! The module builds the requests of the read path, assembles answers from IN transfers by the outer length, and
 //! checks every answer in the order outer, inner, opcode, status, exact length. It asks the kit's gate about every
 //! frame, with the pack's declaration and one pack refinement that checks both checksums. These parts work on byte
-//! buffers only. `driver` starts the kit's driver for the identify run (capability `radio-identity`): the kit opens the
-//! device, sends the frames and runs the session, so the module has no session loop. No error holds payload bytes.
+//! buffers only. `driver` starts the kit's driver for the identify run (capability `radio-identity`) and for the
+//! prepared-announced read (capability `codeplug-read`): the kit opens the device, sends the frames and runs the
+//! session, so the module has no session loop, no retry and no leave code. No error holds payload bytes.
 
 mod answer;
 mod driver;
@@ -12,7 +13,7 @@ mod frame;
 mod gate;
 
 pub use answer::{AnswerChecker, AnswerError, Assembler};
-pub(crate) use driver::run_identify;
+pub(crate) use driver::{run_identify_with, run_read};
 pub use frame::{
     block_request, connect_request, data_request, inner_checksum, outer_checksum, BLOCK_SELECTOR,
     MAX_BLOCK_LENGTH,
