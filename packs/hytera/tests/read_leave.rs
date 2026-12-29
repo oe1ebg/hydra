@@ -351,14 +351,16 @@ fn after_a_failure_past_the_enter_the_machine_asks_for_one_leave() {
 
 // REQ-16
 #[test]
-fn a_failed_or_lost_enter_asks_for_no_leave() {
+fn a_failed_or_lost_enter_asks_for_one_leave() {
     for mode in [Fail::LostEnter, Fail::Status(1), Fail::OuterChecksum] {
         let (mut m, c) = machine();
         let mut radio = FakeRadio::failing(0x01C5, mode);
         let ran = drive(&mut m, &c, &mut radio, 0);
         assert!(matches!(ran.end, Action::Failed(_)), "{mode:?}");
-        assert_eq!(m.mode(), Mode::NotEntered, "{mode:?}");
-        assert_eq!(radio.leaves(), 0);
+        assert_eq!(m.mode(), Mode::Entering, "{mode:?}");
+        assert_eq!(radio.leaves(), 0, "{mode:?}");
+        leave_exchange(&m, &mut radio);
+        assert_eq!(radio.leaves(), 1, "{mode:?}");
     }
 }
 
