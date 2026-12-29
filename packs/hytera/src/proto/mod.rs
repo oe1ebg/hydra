@@ -29,8 +29,8 @@ pub const MIN_FRAME: usize = 12;
 /// The largest outer packet: a block answer of 1500 data bytes (12 + 7 + 13 + 1500).
 pub const MAX_FRAME: usize = 1532;
 
-/// The hint of the error when the enter answer is bad. The kit sends no leave frame in that case, so the radio may
-/// still be in its read mode. A lost enter answer ends with the kit's timeout error, which the pack cannot extend: it
+/// The hint of the error when the enter answer is bad. The kit then sends one leave frame, but the pack does not know
+/// the radio's mode, so the radio may still be in its read mode. A lost enter answer ends with the kit's timeout error, which the pack cannot extend: it
 /// has no hint. The kit's hook error carries no text, so this hint reaches the user only when the code of the live
 /// read shows the pack's own error (both are kit gaps, `read-gate` H4.7).
 pub const LOST_ENTER_HINT: &str =
