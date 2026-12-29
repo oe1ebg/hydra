@@ -388,3 +388,64 @@ fn no_run_time_option_and_no_write_path_exist() {
         }
     }
 }
+
+/// The pack's declaration under a gate of the identify step: the kit's empty session, with no target and no bound. The
+/// test gate has the pack's declaration and its refinement name; the frames of the tests carry correct checksums.
+struct IdentifyGate;
+
+impl rigpack_proto::gate::GatePack for IdentifyGate {
+    const ID: &'static str = "hydra.hytera.identify-test";
+    const PROTOCOL: &'static str = include_str!("../spec/protocol.json");
+    const REFINEMENTS: &'static [rigpack_proto::gate::Refinement] =
+        &[rigpack_proto::gate::Refinement {
+            name: "envelope_checksums",
+            accepts: |_| true,
+        }];
+    const RESOLVERS: &'static [rigpack_proto::write_policy::Resolver] = &[];
+}
+
+// REQ-2 (H4.6)
+#[test]
+fn the_gate_of_the_identify_step_has_no_target_and_only_the_fixed_machine_keeps_the_read_frames_away(
+) {
+    use rigpack_proto::gate::{Gate, GatePath, Session};
+    let gate = Gate::<IdentifyGate>::new(GatePath::Read, &Session::default())
+        .expect("the gate of an empty session loads");
+    let ok = |frame: &[u8]| gate.check(frame).is_ok();
+    // no target: the enter, prepare and leave frames pass for a device of product id 0x0A12 too
+    for (name, frame) in allowed().into_iter().skip(6) {
+        if name == "01C7" {
+            assert!(!ok(&frame), "a block read needs the session bound");
+        } else {
+            assert!(ok(&frame), "{name}");
+        }
+    }
+    for (name, frame) in allowed().into_iter().take(6) {
+        assert!(ok(&frame), "{name}");
+    }
+    // every frame outside the ten entries is refused
+    for opcode in [0x01C8u16, 0x0100, 0x01C4, 0x0204, 0x8000] {
+        assert!(!ok(&request(opcode, &[0])), "{opcode:#06x}");
+    }
+    assert!(!ok(&request(0x01C5, &[1; 17])));
+    // the declared identify sequence sends none of these frames
+    let fake = rigpack_io::usb::fake::FakeUsb::new();
+    fake.plug(0x238B, SECOND, 512);
+    let radio = std::rc::Rc::new(std::cell::RefCell::new(FakeRadio::good()));
+    fake.respond_with_steps(move |out| {
+        radio
+            .borrow_mut()
+            .respond(out)
+            .into_iter()
+            .map(rigpack_io::usb::fake::InStep::Packet)
+            .collect()
+    });
+    struct NoWait;
+    impl rigpack_io::Clock for NoWait {
+        fn sleep(&mut self, _ms: u64) {}
+    }
+    let mut opener = fake.opener(hydra_pack::usb_settings().clone(), Box::new(NoWait));
+    hydra_pack::identity::identify(&mut opener, &mut NoWait).expect("the identify run is good");
+    let sent: Vec<u16> = fake.outs().iter().map(|(_, b)| opcode_of(b)).collect();
+    assert_eq!(sent, [0xFE, 0x0205, 0x0203, 0x0201, 0x0201, 0x0201]);
+}

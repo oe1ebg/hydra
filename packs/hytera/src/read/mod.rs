@@ -155,6 +155,8 @@ pub enum ReadError {
         error: ImageError,
         /// The saved packed stream.
         stream_path: PathBuf,
+        /// The sidecar of the packed stream.
+        sidecar_path: PathBuf,
     },
 }
 
@@ -316,6 +318,7 @@ pub fn read_codeplug(
         Err(error) => Err(ReadError::Image {
             error,
             stream_path: done.backup,
+            sidecar_path: done.sidecar,
         }),
     }
 }

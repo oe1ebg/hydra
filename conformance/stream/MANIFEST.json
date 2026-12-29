@@ -7,6 +7,7 @@
 {"file": "cover_ops.stream", "sha256": "ad1252e96f76f09e266a321537de13ee0a682c3027a7998d34163e7c8d686fd0", "description": "every symbol type"},
 {"file": "cover_small_dict.image", "sha256": "35173d918440b9bed345ccaa1130010e834e103d5cf7c4e0fa8aa1b5e7485c0a", "description": "the image of cover_small_dict.stream"},
 {"file": "cover_small_dict.stream", "sha256": "b154fb276ca5c504cf3865946b17740e25e464fa16884432023229bde8515fef", "description": "an image larger than its dictionary"},
+{"file": "far_over_dictionary.stream", "sha256": "7d5c64431057aa8933df6cf756fbc6cc2766f8d15705e8ab7869e29f802dc4ef", "description": "a match distance of 5 000 over the dictionary size of 4 096; the standard library refuses it"},
 {"file": "flips.json", "sha256": "7a4dab51c2836c1265bbf17081fda0a041c17853d8831c25c97f35e109550783", "description": "one changed byte per entry, with the result of the standard library"},
 {"file": "image_a.image", "sha256": "5d7e03f21f81d3fbf25e72821ae3395b862ac2695839a1584760001f5cab665a", "description": "the image of image_a.stream"},
 {"file": "image_a.stream", "sha256": "16d7cad19794bcb713656614809e5e0546ba99b82d8d69e7050f6d9d8c288fe2", "description": "first-family model, not listed"},
@@ -15,6 +16,8 @@
 {"file": "image_a_stdlib.stream", "sha256": "a33acf0d0c5a47fea95f0ce9d57eba8098ec75a52d26a25b30bc85c63e401e43", "description": "standard library, with an end marker (fixed input)"},
 {"file": "image_listed.image", "sha256": "57e648183bf9981c49bc7a9588174a123214978eb2312ea352f5f5b08dc3daa9", "description": "the image of image_listed.stream"},
 {"file": "image_listed.stream", "sha256": "c2d63d69888ae9212c6e6b31f5c7dfc7cc4be3ee4a2202df7bccd57e0b112af3", "description": "listed model of 28 bytes, no zero byte"},
+{"file": "image_planted.image", "sha256": "f15e52b14ca1a362f5f36ba2f1af2f0631703254582a9c8f2a956ceb6375814c", "description": "the image of image_planted.stream"},
+{"file": "image_planted.stream", "sha256": "10639d75bcc8bb2e5a79e511f84d9949c8f898400321e646bf929029cb8a5f29", "description": "image_a with a planted serial number and a planted key"},
 {"file": "image_table.image", "sha256": "116c0ae3f32bba576625af43e6fc5dc4478e970bb664d2efcb7b7b3f352ace4e", "description": "the image of image_table.stream"},
 {"file": "image_table.stream", "sha256": "c13bbfdac1b495ea582b372954c2d6817331126d61eae26a7154ce90f3aad9f7", "description": "one byte more than the module table gives"}
 ]

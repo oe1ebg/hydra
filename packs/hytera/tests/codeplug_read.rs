@@ -461,7 +461,9 @@ fn a_lost_connect_answer_at_the_second_open_ends_at_the_connect_step() {
 
 /// A rig whose first session leaves old connect answers behind: they are queued after the last frame of the first
 /// open. With `lose_second`, the radio gives no answer to the connect frame of the second open.
-fn rig_with_stale_bytes(lose_second: bool) -> Rig {
+///
+/// With `empty_first`, an empty packet comes before the old bytes.
+fn rig_with_stale_bytes(lose_second: bool, empty_first: bool) -> Rig {
     let radio = Rc::new(RefCell::new(FakeRadio::with_stream(
         MODEL_A,
         file("image_a.stream"),
@@ -489,6 +491,9 @@ fn rig_with_stale_bytes(lose_second: bool) -> Rig {
             identifies.set(identifies.get() + 1);
             if identifies.get() == 3 {
                 // The old bytes arrive behind the last answer of the first open.
+                if empty_first {
+                    steps.push(InStep::Packet(Vec::new()));
+                }
                 steps.extend(first_connect.borrow().iter().cloned().map(InStep::Packet));
             }
         }
@@ -500,7 +505,7 @@ fn rig_with_stale_bytes(lose_second: bool) -> Rig {
 // REQ-6
 #[test]
 fn old_bytes_at_open_are_dropped_and_the_read_is_good() {
-    let rig = rig_with_stale_bytes(false);
+    let rig = rig_with_stale_bytes(false, false);
     let dir = scratch("stale-good");
     let done = rig.run(true, &dir, None).unwrap();
     assert_eq!(done.image, file("image_a.image"));
@@ -511,7 +516,7 @@ fn old_bytes_at_open_are_dropped_and_the_read_is_good() {
 // REQ-6
 #[test]
 fn old_bytes_do_not_answer_a_lost_connect_and_the_run_ends_at_connect() {
-    let rig = rig_with_stale_bytes(true);
+    let rig = rig_with_stale_bytes(true, false);
     let dir = scratch("stale-lost");
     let e = rig.run(true, &dir, None).unwrap_err();
     assert!(e.to_string().contains("connect"), "{e}");
@@ -638,5 +643,87 @@ fn errors_hold_no_image_or_stream_text() {
             "{text}"
         );
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-17 (H6.6). A limit of the kit: its discard window ends at the first empty packet, so old bytes behind an empty
+// packet are not dropped and the first old answer is taken as the connect answer. The run still fails and gives no
+// image, but only at the enter step: the enter frame was sent, so the kit's leave frame follows.
+#[test]
+fn old_bytes_behind_an_empty_packet_at_the_open_still_fail_the_run_and_no_image_is_given() {
+    let rig = rig_with_stale_bytes(true, true);
+    let dir = scratch("stale-empty");
+    let e = rig.run(true, &dir, None).unwrap_err();
+    assert!(e.driver_error().is_some(), "{e}");
+    assert_eq!(rig.count(0x01C5), 1);
+    assert_eq!(rig.count(0x01C6), 1);
+    assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-14 (H6.10, H6.19): a match distance over the dictionary size of the header.
+#[test]
+fn a_match_distance_over_the_dictionary_gives_the_distance_error() {
+    let stream = file("far_over_dictionary.stream");
+    let e = unpack(&stream).unwrap_err();
+    assert!(matches!(e, UnpackError::Distance), "{e}");
+    assert!(check_stream(&stream).is_err());
+}
+
+/// A rig whose radio does not answer the leave frame (the radio still counts it).
+fn rig_without_leave_answer(radio: FakeRadio) -> Rig {
+    let fake = FakeUsb::new();
+    fake.plug(VENDOR, FIRST, 512);
+    let radio = Rc::new(RefCell::new(radio));
+    fake.respond_with_steps(move |out| {
+        let answers = radio.borrow_mut().respond(out);
+        if opcode_of(out) == 0x01C6 {
+            return Vec::new();
+        }
+        answers.into_iter().map(InStep::Packet).collect()
+    });
+    Rig { fake }
+}
+
+// REQ-2 (H4.7)
+#[test]
+fn a_leave_failure_does_not_replace_the_first_error() {
+    let mut radio = FakeRadio::with_stream(MODEL_A, file("image_a.stream"));
+    radio.fail_at = Some(0x01C7);
+    radio.mode = Fail::Status(1);
+    let rig = rig_without_leave_answer(radio);
+    let dir = scratch("leave-attached");
+    let e = rig.run(true, &dir, None).unwrap_err();
+    let Some(DriverError::Left { error, .. }) = e.driver_error() else {
+        panic!("{e}")
+    };
+    assert!(
+        matches!(error.as_ref(), DriverError::MachineFailed { failure, .. } if failure.step == "block"),
+        "{error}"
+    );
+    assert_eq!(
+        e.driver_error()
+            .and_then(DriverError::leave)
+            .map(|l| l.name()),
+        Some("unanswered")
+    );
+    assert!(e.to_string().contains("block"), "{e}");
+    assert!(e.hints().contains(&OFF_ON_HINT));
+    assert_eq!(rig.count(0x01C6), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-2 (H4.7)
+#[test]
+fn a_late_answer_before_the_leave_answer_fails_the_read_with_one_leave_frame() {
+    let mut radio = FakeRadio::with_stream(MODEL_A, file("image_a.stream"));
+    radio.fail_at = Some(0x01C6);
+    radio.mode = Fail::LateBeforeLeave;
+    let rig = rig(radio, FIRST);
+    let dir = scratch("late-leave");
+    let e = rig.run(true, &dir, None).unwrap_err();
+    assert!(e.driver_error().is_some(), "{e}");
+    assert_eq!(rig.count(0x01C6), 1);
+    assert_eq!(rig.count(0x01C5), 1);
     let _ = std::fs::remove_dir_all(dir);
 }

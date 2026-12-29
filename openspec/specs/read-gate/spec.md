@@ -114,10 +114,16 @@ Tests: `the_second_platform_gets_its_six_frames_and_no_read_mode`, `a_device_of_
 - **WHEN** a device refused by H2.3 or H2.4 is present
 - **THEN** it gets no frame and the fake USB records no OUT transfer
 
-### Requirement: H4.7 Leaving the read mode
-The pack SHALL declare connect, enter, leave and block retry with the kit's `prepared_read` members. After the enter frame was sent, the leave frame SHALL be sent exactly once after the last block, and once after a failure, a timeout, a refused frame or an interrupt. After a disconnect there SHALL be one leave attempt at most and no reconnect.
+#### Scenario: Gate of the identify step
+- **WHEN** a gate with an empty session and no target checks the frames of the read path
+- **THEN** it admits the enter, prepare and leave frames for product id 0x0A12, refuses a block read and every frame outside the ten entries, and only the fixed identify machine keeps these frames away: the declared identify sequence sends none of them
 
-Tests: `the_read_is_declared_with_the_kits_prepared_read_members`, `a_failure_at_each_step_sends_one_leave_frame_after_the_enter_frame`
+Tests of this scenario: `the_gate_of_the_identify_step_has_no_target_and_only_the_fixed_machine_keeps_the_read_frames_away`
+
+### Requirement: H4.7 Leaving the read mode
+The pack SHALL declare connect, enter, leave and block retry as `prepared_read` members. After the enter frame, the leave frame SHALL be sent once after the last block, and once after a failure, timeout, refusal or interrupt. After a disconnect there SHALL be one leave attempt at most, and no reconnect.
+
+Tests: `a_failure_at_each_step_sends_one_leave_frame_after_the_enter_frame`, `a_leave_failure_does_not_replace_the_first_error`, `a_late_answer_before_the_leave_answer_fails_a_complete_read`
 
 #### Scenario: Declaration
 - **WHEN** the declaration is read
@@ -126,6 +132,28 @@ Tests: `the_read_is_declared_with_the_kits_prepared_read_members`, `a_failure_at
 #### Scenario: Leave after failure
 - **WHEN** the fake radio fails at a step after the enter frame
 - **THEN** it counts exactly one leave frame, and before the enter frame none
+
+#### Scenario: Declaration and leave tests
+- **WHEN** the leave tests of the pack run against the machine and the fake radio
+- **THEN** a good read leaves once, a failure past the enter frame asks for one leave frame, a lost or failed enter answer asks for one leave frame, and after a disconnect one attempt gets no answer
+
+Tests of this scenario: `the_read_is_declared_with_the_kits_prepared_read_members`, `a_good_read_returns_the_stream_and_leaves_once`, `after_a_failure_past_the_enter_the_machine_asks_for_one_leave`, `a_failed_or_lost_enter_asks_for_one_leave`, `a_disconnect_ends_the_run_and_the_leave_attempt_gets_no_answer`
+
+#### Scenario: Leave failure
+- **WHEN** a step fails after the enter frame and the leave frame gets no answer
+- **THEN** the error of the step stays the first error, the leave failure is attached to it and does not replace it, and one leave frame is sent
+
+Tests of this scenario: `a_leave_failure_does_not_replace_the_first_error`
+
+#### Scenario: Late answer before the leave answer
+- **WHEN** a late answer comes before the leave answer, after a failure or after a complete read
+- **THEN** the read fails and gives no image, and exactly one leave frame is sent
+
+Tests of this scenario: `a_late_answer_after_a_failure_hides_the_good_leave_answer`, `a_late_answer_before_the_leave_answer_fails_a_complete_read`, `a_late_answer_before_the_leave_answer_fails_the_read_with_one_leave_frame`
+
+#### Scenario: Panic
+- **WHEN** a panic ends the program after the enter frame
+- **THEN** the kit sends no leave frame (a known limit of the kit, not worked around here), so the advice is to switch the radio off and on
 
 #### Scenario: Gaps of the kit
 - **WHEN** the read of the codeplug runs
