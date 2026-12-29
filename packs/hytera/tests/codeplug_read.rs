@@ -459,6 +459,67 @@ fn a_lost_connect_answer_at_the_second_open_ends_at_the_connect_step() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A rig whose first session leaves old connect answers behind: they are queued after the last frame of the first
+/// open. With `lose_second`, the radio gives no answer to the connect frame of the second open.
+fn rig_with_stale_bytes(lose_second: bool) -> Rig {
+    let radio = Rc::new(RefCell::new(FakeRadio::with_stream(
+        MODEL_A,
+        file("image_a.stream"),
+    )));
+    let fake = FakeUsb::new();
+    fake.plug(VENDOR, FIRST, 512);
+    let shared = radio.clone();
+    let connects = Rc::new(Cell::new(0));
+    let identifies = Rc::new(Cell::new(0));
+    let first_connect: Rc<RefCell<Vec<Vec<u8>>>> = Rc::new(RefCell::new(Vec::new()));
+    fake.respond_with_steps(move |out| {
+        let is_connect = out.len() == 12;
+        if is_connect {
+            connects.set(connects.get() + 1);
+            if connects.get() >= 2 && lose_second {
+                return vec![];
+            }
+        }
+        let answers = shared.borrow_mut().respond(out);
+        if is_connect && connects.get() == 1 {
+            *first_connect.borrow_mut() = answers.clone();
+        }
+        let mut steps: Vec<InStep> = answers.into_iter().map(InStep::Packet).collect();
+        if !is_connect && opcode_of(out) == 0x0201 {
+            identifies.set(identifies.get() + 1);
+            if identifies.get() == 3 {
+                // The old bytes arrive behind the last answer of the first open.
+                steps.extend(first_connect.borrow().iter().cloned().map(InStep::Packet));
+            }
+        }
+        steps
+    });
+    Rig { fake }
+}
+
+// REQ-6
+#[test]
+fn old_bytes_at_open_are_dropped_and_the_read_is_good() {
+    let rig = rig_with_stale_bytes(false);
+    let dir = scratch("stale-good");
+    let done = rig.run(true, &dir, None).unwrap();
+    assert_eq!(done.image, file("image_a.image"));
+    assert_eq!(rig.count(0x01C6), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-6
+#[test]
+fn old_bytes_do_not_answer_a_lost_connect_and_the_run_ends_at_connect() {
+    let rig = rig_with_stale_bytes(true);
+    let dir = scratch("stale-lost");
+    let e = rig.run(true, &dir, None).unwrap_err();
+    assert!(e.to_string().contains("connect"), "{e}");
+    assert_eq!(rig.count(0x01C5), 0);
+    assert_eq!(rig.count(0x01C6), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 // REQ-12 (owner decision A)
 #[test]
 fn an_image_size_that_differs_from_the_prepare_answer_ends_the_read_at_the_first_block() {
