@@ -277,17 +277,22 @@ mod tests {
     }
 
     #[test]
-    fn the_verified_model_of_the_pack_has_the_read_allowance_and_no_write_allowance() {
-        const LISTED: &str = "HP785-000G0000-MB00DC-Uv-0-G";
-        // The pack's own declaration, through the hook that the kit's driver calls.
-        let access = HyteraGate::model_access(LISTED);
-        assert_eq!(access.status, ModelStatus::Verified);
-        assert!(access.read);
-        assert!(!access.write);
-        // The same result from the pack's spec directly.
-        let direct = access_for(crate::spec(), LISTED);
-        assert_eq!(direct.status, ModelStatus::Verified);
-        assert!(direct.read && !direct.write);
+    fn the_verified_models_of_the_pack_have_the_read_allowance_and_no_write_allowance() {
+        const LISTED: [&str; 2] = [
+            "HP785-000G0000-MB00DC-Uv-0-G",
+            "HM785-000G000D-0B00DC-Uv-H-K",
+        ];
+        for model in LISTED {
+            // The pack's own declaration, through the hook that the kit's driver calls.
+            let access = HyteraGate::model_access(model);
+            assert_eq!(access.status, ModelStatus::Verified, "{model}");
+            assert!(access.read, "{model}");
+            assert!(!access.write, "{model}");
+            // The same result from the pack's spec directly.
+            let direct = access_for(crate::spec(), model);
+            assert_eq!(direct.status, ModelStatus::Verified, "{model}");
+            assert!(direct.read && !direct.write, "{model}");
+        }
     }
 
     #[test]

@@ -8,9 +8,9 @@ the kit's driver, which runs the session, the gate and the transport. The result
 is checked and dropped. The run sends only frames of the read allowlist and needs no opt-in (safety rules S1 to S5).
 
 Source kinds: "radio" (the family prefixes, confirmed on real radios), "analysis of the vendor protocol", and
-"generator" and "radio" for the form of the model text, which is unconfirmed: one radio is its only real source. The
-meaning of the string and block answers is open. One model text is listed as verified and every other is unknown; no
-model has a write allowance.
+"generator" and "radio" for the form of the model text, which is unconfirmed: its real sources are two radios, one of
+each listed model. The meaning of the string and block answers is open. Two model texts are listed as verified and
+every other is unknown; no model has a write allowance.
 
 ## Requirements
 
@@ -56,15 +56,15 @@ Tests: `no_public_item_names_the_driver_pack_or_the_gate_type`, `the_proto_modul
 ### Requirement: H5.4 No other operation
 The plain read machine and the write machine SHALL return a pack error and send nothing. The model access SHALL report read as allowed exactly for first-family model texts and write as not allowed for every model.
 
-Tests: `the_plain_read_machine_is_a_pack_error_and_the_prepared_one_builds`, `the_write_machine_is_a_pack_error`, `only_first_family_texts_have_the_read_allowance`, `the_status_gives_no_allowance`, `the_verified_model_of_the_pack_has_the_read_allowance_and_no_write_allowance`
+Tests: `the_plain_read_machine_is_a_pack_error_and_the_prepared_one_builds`, `the_write_machine_is_a_pack_error`, `only_first_family_texts_have_the_read_allowance`, `the_status_gives_no_allowance`, `the_verified_models_of_the_pack_have_the_read_allowance_and_no_write_allowance`
 
 #### Scenario: Other machines
 - **WHEN** the DriverPack is asked for the plain read or the write machine
 - **THEN** it returns a pack error
 
 #### Scenario: Model access
-- **WHEN** the model access of a verified, an unverified or an unlisted model is asked, and of the verified model of the pack's own declaration
-- **THEN** write is not allowed, and read is allowed only for a model text of the first family; the verified model of the pack's declaration has the status verified, read allowed and write not allowed
+- **WHEN** the model access of a verified, an unverified or an unlisted model is asked, and of each verified model of the pack's own declaration
+- **THEN** write is not allowed, and read is allowed only for a model text of the first family; each verified model of the pack's declaration has the status verified, read allowed and write not allowed
 
 ### Requirement: H5.5 Result
 The result SHALL hold only the model text, the firmware text or not known, the family and the model status. The machine SHALL give the kit's identity with size 0 and an empty firmware text, which means not known. The firmware SHALL always be not known in this change.
@@ -110,17 +110,17 @@ Tests: `the_family_follows_the_patterns_and_nothing_else`, `the_declared_pattern
 - **THEN** the first gives the first family and the other gives not known, for product id 0x0A11 and for 0x0A12 alike
 
 ### Requirement: H5.8 Model status
-The status SHALL be verified, unverified or unknown. It SHALL come from the models list of the pack's version declaration by an exact compare and SHALL NOT depend on the family. The declaration lists exactly one model, `HP785-000G0000-MB00DC-Uv-0-G`, as verified, and every other model is unknown. The identity queries SHALL need no opt-in.
+The status SHALL be verified, unverified or unknown. It SHALL come from the models list of the pack's version declaration by an exact compare, not from the family. The declaration lists `HP785-000G0000-MB00DC-Uv-0-G` and `HM785-000G000D-0B00DC-Uv-H-K` as verified; every other model is unknown. The identity queries SHALL need no opt-in.
 
-Tests: `the_status_comes_from_the_models_list_by_an_exact_compare`, `the_pack_lists_one_model_as_verified_and_every_other_is_unknown`
+Tests: `the_status_comes_from_the_models_list_by_an_exact_compare`, `the_pack_lists_two_models_as_verified_and_every_other_is_unknown`
 
 #### Scenario: Synthetic models list
 - **WHEN** a synthetic list has one verified and one unverified model
 - **THEN** each gives its status, and an unlisted model or one that differs in one character or in case is unknown
 
 #### Scenario: Own declaration
-- **WHEN** the status of the listed model text is asked with the pack's own declaration
-- **THEN** it is verified, and a synthetic model text, a family prefix or a changed form of the listed text is unknown
+- **WHEN** the status of each of the two listed model texts is asked with the pack's own declaration
+- **THEN** each is verified, and a synthetic model text, a family prefix or a changed form of a listed text is unknown
 
 ### Requirement: H5.9 Private values
 Every value of an identity answer other than the model and the firmware SHALL be private: the whole query_block answer, every query_string answer and the model answer outside the model text. The machine SHALL drop them. They SHALL NOT reach a result, output, error, log or debug text, not even as a hash.
