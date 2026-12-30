@@ -18,6 +18,7 @@ import check_release_workflow as crw  # noqa: E402
 
 VERIFY = ROOT / ".github" / "scripts" / "verify-release-tag.sh"
 SHA = "d23441a48e516b6c34aea4fa41551a30e30af803"
+DEFAULT_REF = "refs/remotes/origin/main"
 
 
 def workflow_dir():
@@ -147,7 +148,7 @@ class CheckerTest(unittest.TestCase):
         self.assertFails("attestations: write in job formula")
 
     def test_permission_beyond_the_list_of_each_job(self):
-        for job in ("gate", "attest", "draft-release"):
+        for job in ("gate", "attest", "formula-build", "draft-release"):
             with self.subTest(job=job):
                 self.fresh()
                 path = self.wf / "release.yml"
@@ -160,6 +161,77 @@ class CheckerTest(unittest.TestCase):
     def test_job_without_its_permission(self):
         self.edit("release.yml", "      id-token: write\n", "")
         self.assertFails("lacks id-token: write")
+
+    # --- triggers: only one, release types
+    def test_second_trigger(self):
+        for event in ("workflow_dispatch", "issues"):
+            with self.subTest(event=event):
+                self.fresh()
+                self.edit("release.yml", "on:\n  push:", f"on:\n  {event}:\n  push:")
+                self.assertFails("the only trigger must be `push`")
+
+    def test_release_types_other_than_published(self):
+        for types in ("[published, created]", "[created]"):
+            with self.subTest(types=types):
+                self.fresh()
+                self.edit("formula.yml", "types: [published]", f"types: {types}")
+                self.assertFails("`types: [published]`")
+
+    # --- shell, defaults, job conditions
+    def test_shell_key_on_a_step(self):
+        self.edit("release.yml", "      - name: Verify the tag\n", '      - name: Verify the tag\n        shell: "true {0}"\n')
+        self.assertFails("`shell:`")
+
+    def test_shell_under_defaults_of_the_gate(self):
+        self.edit("release.yml", "    name: gate\n", '    name: gate\n    defaults:\n      run:\n        shell: "true {0}"\n')
+        self.assertFails("`defaults:`")
+
+    def test_defaults_at_the_top_level(self):
+        self.edit("release.yml", "on:\n", 'defaults:\n  run:\n    shell: "true {0}"\n\non:\n')
+        self.assertFails("`defaults:`")
+        self.assertFails("`shell:`")
+
+    def test_shell_and_defaults_in_formula(self):
+        self.edit("formula.yml", "        id: check\n", '        id: check\n        shell: "true {0}"\n')
+        self.assertFails("`shell:`")
+        self.fresh()
+        self.edit("formula.yml", "jobs:\n", 'defaults:\n  run:\n    shell: bash\n\njobs:\n')
+        self.assertFails("`defaults:`")
+
+    def test_condition_on_any_job(self):
+        for anchor, job in (("    needs: [gate]\n", "build"), ("    needs: [gate, build, formula-build]\n", "draft-release"),
+                            ("    needs: [gate, build]\n    runs-on: ubuntu-22.04\n    permissions:\n      contents: read\n    env:\n      TAG",
+                             "formula-build")):
+            with self.subTest(job=job):
+                self.fresh()
+                self.edit("release.yml", anchor, anchor.replace("\n", "\n    if: always()\n", 1))
+                self.assertFails(f"job {job} has `if:`")
+
+    def test_condition_on_the_gate_job(self):
+        self.edit("release.yml", "    name: gate\n", "    name: gate\n    if: always()\n")
+        self.assertFails("the gate job has `if:`")
+
+    def test_condition_on_the_formula_job(self):
+        self.edit("formula.yml", "    name: formula\n", "    name: formula\n    if: always()\n")
+        self.assertFails("job formula has `if:`")
+
+    # --- step and run forms that the reader does not parse
+    def test_flow_step_is_refused(self):
+        self.edit("release.yml", CI_STEP, CI_STEP + '      - { name: x, run: "gh api repos/o/r/releases" }\n')
+        self.assertFails("cannot be read")
+
+    def test_step_at_another_indent_is_refused(self):
+        self.edit("release.yml", CI_STEP, CI_STEP + '     - run: gh api repos/o/r/releases\n')
+        self.assertFails("cannot be read")
+
+    def test_run_forms_that_are_not_read(self):
+        forms = ["        run: |2\n          tools/ci.sh\n", "        run: >\n          tools/ci.sh\n",
+                 '        run: "tools/ci.sh\n          more"\n', "        run: &x tools/ci.sh\n"]
+        for form in forms:
+            with self.subTest(form=form):
+                self.fresh()
+                self.edit("release.yml", "        run: tools/ci.sh\n", form)
+                self.assertFails("cannot be read")
 
     # --- structure of the release
     def test_missing_gate(self):
@@ -195,9 +267,71 @@ class CheckerTest(unittest.TestCase):
         self.edit("release.yml", 'test "$(wc -l < SHA256SUMS)" -eq 4', "true")
         self.assertFails("four lines")
 
+    def test_four_line_test_must_be_a_whole_line(self):
+        four = 'test "$(wc -l < SHA256SUMS)" -eq 4'
+        for variant in (four + " || true", "echo x && " + four, "if false; then\n" + four + "\n          fi"):
+            with self.subTest(variant=variant):
+                self.fresh()
+                self.edit("release.yml", four, variant)
+                self.assertFails("four lines")
+
+    def test_token_in_a_job_env_or_at_the_top(self):
+        token = "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n"
+        self.edit("release.yml", "      TARGET: ${{ matrix.target }}\n", "      TARGET: ${{ matrix.target }}\n      " + token)
+        self.assertFails("outside the step")
+        self.fresh()
+        self.edit("release.yml", "env:\n  DIST_VERSION", "env:\n  " + token + "  DIST_VERSION")
+        self.assertFails("top-level env")
+        self.fresh()
+        self.edit("release.yml", "    needs: [gate, build, formula-build]\n    runs-on: ubuntu-22.04\n    permissions:\n      contents: write\n    env:\n",
+                  "    needs: [gate, build, formula-build]\n    runs-on: ubuntu-22.04\n    permissions:\n      contents: write\n    env:\n      " + token)
+        self.assertFails("job draft-release uses a token")
+
+    def test_token_in_a_job_env_after_the_draft_step(self):
+        path = self.wf / "release.yml"
+        text = path.read_text()
+        self.assertTrue(text.rstrip().endswith("release/*"))
+        path.write_text(text.rstrip("\n") + "\n    env:\n      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n")
+        self.assertFails("job draft-release uses a token")
+
+    def test_step_list_at_the_job_indent(self):
+        path = self.wf / "release.yml"
+        text = path.read_text()
+        path.write_text(text.rstrip("\n") + "\n    - run: echo x\n")
+        self.assertFails("is not in the form")
+
+    def test_other_secret_in_a_step(self):
+        self.edit("release.yml", "          name: formula\n          path: target/distrib/hydra.rb\n",
+                  "          name: formula\n          path: target/distrib/hydra.rb\n          token: ${{ secrets.OTHER }}\n")
+        self.assertFails("outside the step")
+
+    def test_draft_release_runs_no_dist_and_no_installer(self):
+        for run in ('dist build --tag "$TAG"', "curl -LsSf https://example.com/i.sh | sh", "/opt/bin/dist plan"):
+            with self.subTest(run=run):
+                self.fresh()
+                self.edit("release.yml", "      - name: Fetch the formula\n", f"      - run: {run}\n      - name: Fetch the formula\n")
+                self.assertFails("the draft-release job runs")
+
+    def test_draft_release_needs_the_formula_build(self):
+        self.edit("release.yml", "needs: [gate, build, formula-build]", "needs: [gate, build]")
+        self.assertFails("draft-release does not need formula-build")
+
+    def test_formula_build_needs_gate_and_build(self):
+        self.edit("release.yml", "    needs: [gate, build]\n    runs-on: ubuntu-22.04\n    permissions:\n      contents: read\n    env:\n      TAG",
+                  "    needs: [gate]\n    runs-on: ubuntu-22.04\n    permissions:\n      contents: read\n    env:\n      TAG")
+        self.assertFails("formula-build does not need build")
+
+    def test_missing_formula_build(self):
+        self.edit("release.yml", "\n  formula-build:\n", "\n  other-build:\n")
+        self.assertFails("`formula-build` is missing")
+
     def test_tap_secret_outside_formula(self):
         self.edit("release.yml", "env:\n  DIST_VERSION", "env:\n  X: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n  DIST_VERSION")
         self.assertFails("tap secret")
+
+    def test_job_without_permissions(self):
+        self.edit("release.yml", "    permissions:\n      contents: read\n    strategy:", "    strategy:")
+        self.assertFails("job build has no permissions list")
 
     # --- the gate
     def test_gate_without_ci_script(self):
@@ -221,8 +355,12 @@ class CheckerTest(unittest.TestCase):
         self.assertFails("does not build with the dist profile")
 
     def test_gate_without_default_ref(self):
-        self.edit("release.yml", "          DEFAULT_REF: origin/${{ github.event.repository.default_branch }}\n",
-                  "          DEFAULT_REF: origin/main\n")
+        self.edit("release.yml", "          DEFAULT_REF: refs/remotes/origin/${{ github.event.repository.default_branch }}\n",
+                  "          DEFAULT_REF: refs/remotes/origin/main\n")
+        self.assertFails("DEFAULT_REF")
+
+    def test_gate_with_short_default_ref(self):
+        self.edit("release.yml", "DEFAULT_REF: refs/remotes/origin/${{", "DEFAULT_REF: origin/${{")
         self.assertFails("DEFAULT_REF")
 
     def test_gate_with_dist_generate(self):
@@ -264,11 +402,19 @@ class CheckerTest(unittest.TestCase):
 
     # --- the checkout, the matrix, the runners
     def test_checkout_without_github_sha(self):
-        for n, job in ((1, "build"), (2, "draft-release")):
+        for n, job in ((0, "gate"), (1, "build"), (2, "formula-build"), (3, "draft-release")):
             with self.subTest(job=job):
                 self.fresh()
                 self.edit_nth("release.yml", "          ref: ${{ github.sha }}\n", "", n)
                 self.assertFails(f"checkout of job {job}")
+
+    def test_gate_checkout_of_another_ref(self):
+        self.edit("release.yml", "          ref: ${{ github.sha }}\n", "          ref: main\n")
+        self.assertFails("checkout of job gate")
+
+    def test_checkout_that_keeps_credentials(self):
+        self.edit_nth("release.yml", "persist-credentials: false", "persist-credentials: true", 1)
+        self.assertFails("persist-credentials: false")
 
     def test_runner_labels(self):
         self.assertPasses()
@@ -418,6 +564,13 @@ class CheckerTest(unittest.TestCase):
                 self.edit("formula.yml", ASSET_LINE, form)
                 self.assertFails("failed query")
 
+    def test_formula_step_must_stop_for_a_prerelease(self):
+        self.edit("formula.yml", "[ \"${PRERELEASE:-}\" = \"true\" ] || ", "")
+        self.assertFails("stop for a prerelease")
+        self.fresh()
+        self.edit("formula.yml", "      PRERELEASE: ${{ github.event.release.prerelease }}\n", "")
+        self.assertFails("PRERELEASE")
+
     def test_tap_token_outside_the_push_step(self):
         self.edit("formula.yml", "      GH_REPO: ${{ github.repository }}\n",
                   "      GH_REPO: ${{ github.repository }}\n      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n")
@@ -430,6 +583,64 @@ class CheckerTest(unittest.TestCase):
     def test_push_step_without_its_condition(self):
         self.edit("formula.yml", "        if: steps.check.outputs.go == 'true'\n", "")
         self.assertFails("push step needs the condition")
+
+
+@unittest.skipUnless(shutil.which("bash"), "bash is missing")
+class FormulaCheckStepTest(unittest.TestCase):
+    """Runs the command of the step `check` of the committed formula.yml with a fake gh."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="hydra-formula."))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        text = (workflow_dir() / "formula.yml").read_text()
+        lines = crw.code_lines(text)
+        jobs = crw.split_jobs(crw.top_blocks(lines)["jobs"])
+        steps = [s for job in jobs.values() for s in crw.parse_steps(job) if any("id: check" in l for l in s["raw"])]
+        self.assertEqual(len(steps), 1)
+        (self.tmp / "step.sh").write_text(steps[0]["run"] + "\n")
+        bindir = self.tmp / "bin"
+        bindir.mkdir()
+        gh = bindir / "gh"
+        gh.write_text('#!/bin/sh\n[ -z "$FAKE_GH_FAIL" ] || exit 1\nprintf \'%s\\n\' $FAKE_ASSETS\n')
+        gh.chmod(0o755)
+        self.bindir = bindir
+
+    def run_step(self, tag, assets="hydra.rb", prerelease="false", fail=False):
+        out, summary = self.tmp / "output", self.tmp / "summary"
+        out.write_text("")
+        summary.write_text("")
+        env = {"PATH": f"{self.bindir}{os.pathsep}{os.environ['PATH']}", "TAG": tag, "PRERELEASE": prerelease,
+               "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary), "FAKE_ASSETS": assets,
+               "FAKE_GH_FAIL": "1" if fail else ""}
+        r = subprocess.run(["bash", "-e", str(self.tmp / "step.sh")], env=env, capture_output=True, text=True)
+        return r, out.read_text().strip(), summary.read_text()
+
+    def test_stable_release_with_the_asset(self):
+        r, out, _ = self.run_step("v1.0.0")
+        self.assertEqual((r.returncode, out), (0, "go=true"), r.stderr)
+
+    def test_release_without_the_asset(self):
+        r, out, summary = self.run_step("v1.0.0", assets="other.rb hydra.rb.sha256")
+        self.assertEqual((r.returncode, out), (0, "go=false"), r.stderr)
+        self.assertIn("no hydra.rb asset", summary)
+
+    def test_tag_that_is_not_a_version(self):
+        r, out, summary = self.run_step("nightly")
+        self.assertEqual((r.returncode, out), (0, "go=false"), r.stderr)
+        self.assertIn("not a version tag", summary)
+
+    def test_failed_query_fails_the_step(self):
+        r, out, _ = self.run_step("v1.0.0", fail=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(out, "")
+
+    def test_prerelease_never_pushes(self):
+        r, out, summary = self.run_step("v1.0.0", prerelease="true")
+        self.assertEqual((r.returncode, out), (0, "go=false"), r.stderr)
+        self.assertIn("prerelease", summary)
+        for tag in ("v1.0.0-rc.1", "v2.3.4-beta"):
+            r, out, _ = self.run_step(tag)
+            self.assertEqual((r.returncode, out), (0, "go=false"), tag)
 
 
 class DistPlanTest(unittest.TestCase):
@@ -507,7 +718,7 @@ class VerifyTagTest(unittest.TestCase):
                     if not k.startswith(("GIT_", "GITHUB_", "SSH_")) and k != "DEFAULT_REF"}
         self.env.update(HOME=str(self.tmp / "home"), TMPDIR=str(self.tmp / "scratch"),
                         GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-        for name in ("owner", "other"):
+        for name in ("owner", "other", "second"):
             run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(self.tmp / name)],
                 self.tmp, env=self.env)
         self.repo = self.tmp / "repo"
@@ -538,7 +749,9 @@ class VerifyTagTest(unittest.TestCase):
         self.sign_with(key)
         self.git("tag", "-f", "-s", "-m", "t", name, on)
 
-    def verify(self, tag="v1.0.0", sha="HEAD", default_ref="main", **env):
+    def verify(self, tag="v1.0.0", sha="HEAD", default_ref=DEFAULT_REF, **env):
+        if default_ref == DEFAULT_REF:
+            self.git("update-ref", DEFAULT_REF, "refs/heads/main")
         e = dict(self.env)
         if sha is not None:
             e["GITHUB_SHA"] = self.commit_of(sha) if not (len(sha) == 40 and sha.isalnum()) else sha
@@ -584,6 +797,55 @@ class VerifyTagTest(unittest.TestCase):
         self.git("update-ref", "refs/tags/v1.0.0", obj)
         r = self.verify()
         self.assertRejected(r, "Only SSH signatures are accepted")
+
+    def test_mixed_signature_blocks(self):
+        # git takes the last signature block of the tag. A valid SSH block must not hide an OpenPGP block.
+        gpg = self.tmp / "fake-gpg"
+        gpg.write_text("#!/bin/sh\necho\necho '[GNUPG:] GOODSIG 0123456789ABCDEF T'\nexit 0\n")
+        gpg.chmod(0o755)
+        self.git("config", "gpg.program", str(gpg))
+        commit = self.commit_of("HEAD")
+        body = (f"object {commit}\ntype commit\ntag v1.0.0\ntagger Test <test@example.invalid> 1700000000 +0000\n\n"
+                "msg\n-----BEGIN SSH SIGNATURE-----\n\nAAAA\n-----END SSH SIGNATURE-----\n"
+                "-----BEGIN PGP MESSAGE-----\n\nAAAA\n-----END PGP MESSAGE-----\n")
+        obj = self.git("hash-object", "-t", "tag", "-w", "--stdin", input=body).stdout.strip()
+        self.git("update-ref", "refs/tags/v1.0.0", obj)
+        self.assertRejected(self.verify(), "not an SSH signature")
+
+    def test_tag_signed_with_either_of_two_keys(self):
+        lines = ""
+        for name in ("owner", "second"):
+            pub = (self.tmp / f"{name}.pub").read_text().split()
+            lines += f'{name} namespaces="git" {pub[0]} {pub[1]}\n'
+        (self.keys / "allowed_signers").write_text(lines)
+        self.git("commit", "-q", "-a", "-m", "two keys")
+        for key in ("owner", "second"):
+            with self.subTest(key=key):
+                self.signed_tag(key=key)
+                r = self.verify()
+                self.assertEqual(r.returncode, 0, r.stderr)
+        self.signed_tag(key="other")
+        self.assertRejected(self.verify(), "not signed with the key")
+
+    def test_default_ref_must_be_a_full_ref(self):
+        self.signed_tag()
+        for ref in ("origin/main", "main"):
+            with self.subTest(ref=ref):
+                self.assertRejected(self.verify(default_ref=ref), "DEFAULT_REF")
+
+    def test_tag_named_like_the_default_branch_does_not_replace_it(self):
+        self.git("checkout", "-q", "-b", "side")
+        pub = (self.tmp / "other.pub").read_text().split()
+        (self.keys / "allowed_signers").write_text(f'evil namespaces="git" {pub[0]} {pub[1]}\n')
+        self.git("commit", "-q", "-a", "-m", "foreign key")
+        side = self.commit_of("HEAD")
+        self.git("tag", "origin/main", side)
+        self.signed_tag(key="other")
+        self.git("checkout", "-q", "main")
+        # The short name reads the tag `origin/main`: the foreign key and the unmerged commit would pass the key check.
+        r = self.verify(sha=side)
+        self.assertRejected(r, "not on the default branch")
+        self.assertEqual(self.git("rev-parse", "origin/main").stdout.strip(), side)
 
     def test_tag_signed_with_other_key(self):
         self.signed_tag(key="other")
@@ -637,6 +899,16 @@ class VerifyTagTest(unittest.TestCase):
         self.verify()
         self.verify(tag="v9.9.9")
         self.assertEqual(list((self.tmp / "scratch").iterdir()), [])
+
+
+class DocsTest(unittest.TestCase):
+    def test_key_text_and_the_prerelease_rule(self):
+        doc = (ROOT / "docs" / "RELEASING.md").read_text()
+        self.assertIn('Write one word as the principal, then `namespaces="git"`, then the first two fields of the '
+                      '`.pub` file, unchanged. A hardware key works; the first field of its `.pub` file starts with '
+                      '`sk-`. Add only the key that signs releases: the gate accepts every key in this file.', doc)
+        self.assertIn("Only a stable release\n   updates the formula", doc)
+        self.assertNotIn("every published release", doc)
 
 
 if __name__ == "__main__":
