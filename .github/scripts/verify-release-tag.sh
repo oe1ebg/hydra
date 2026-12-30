@@ -8,7 +8,8 @@
 #   KEY_FILE      the public key file in allowed-signers format (default .github/allowed_signers).
 # Environment (both required):
 #   GITHUB_SHA    the commit of the push event.
-#   DEFAULT_REF   the default branch ref. The key file is read from this ref.
+#   DEFAULT_REF   the default branch as a full ref, for example refs/remotes/origin/main. The key file is read
+#                 from this ref. A short name is refused: a tag of the same name would replace the branch.
 # It fails closed: a missing or empty key file stops it. The owner adds the file (docs/RELEASING.md).
 set -euo pipefail
 
@@ -22,6 +23,10 @@ fail() {
 
 [ -n "${GITHUB_SHA:-}" ] || fail "GITHUB_SHA is not set or is empty: the commit of the push event is unknown."
 [ -n "${DEFAULT_REF:-}" ] || fail "DEFAULT_REF is not set or is empty: the default branch ref is unknown."
+case "$DEFAULT_REF" in
+    refs/*) ;;
+    *) fail "DEFAULT_REF must be a full ref that starts with refs/, not ${DEFAULT_REF}: a short name can be a tag." ;;
+esac
 
 signers="$(mktemp "${TMPDIR:-/tmp}/signers.XXXXXX")"
 trap 'rm -f "$signers"' EXIT
@@ -51,6 +56,9 @@ fi
 
 if grep -q '^-----BEGIN PGP SIGNATURE-----' <<< "$object"; then
     fail "The tag ${tag} has an OpenPGP signature. Only SSH signatures are accepted."
+fi
+if awk '/^-----BEGIN / && $0 != "-----BEGIN SSH SIGNATURE-----" { found = 1 } END { exit !found }' <<< "$object"; then
+    fail "The tag ${tag} has a signature block that is not an SSH signature. Only SSH signatures are accepted."
 fi
 if ! grep -q '^-----BEGIN SSH SIGNATURE-----' <<< "$object"; then
     fail "The tag ${tag} is not signed."

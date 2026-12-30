@@ -10,8 +10,11 @@ their structure in `tools/ci.sh`; it reads the folder that has them.
 ## One-time set-up
 
 1. **Public signing key.** Add the owner's public SSH signing key to `.github/allowed_signers` on the default branch,
-   in allowed-signers format, one line. A line has a principal, the
-   option `namespaces="git"`, the key type and the key (see `ssh-keygen(1)`, section ALLOWED SIGNERS). The gate reads the file from the default
+   in allowed-signers format (see `ssh-keygen(1)`, section ALLOWED SIGNERS). One line for each key:
+
+   Write one word as the principal, then `namespaces="git"`, then the first two fields of the `.pub` file, unchanged. A hardware key works; the first field of its `.pub` file starts with `sk-`. Add only the key that signs releases: the gate accepts every key in this file.
+
+   The gate reads the file from the default
    branch, never from the tag. **While the file is missing or empty on the default branch, the gate stops every
    tag** and no build runs. The file is not part of the change that added the workflow: the owner adds it.
 2. **Tap secret.** Create the repository secret `HOMEBREW_TAP_TOKEN`: a token with write access to the tap
@@ -48,10 +51,14 @@ their structure in `tools/ci.sh`; it reads the folder that has them.
    - the dist profile: `cargo build --profile dist --locked` builds the program once;
    - `tools/ci.sh`.
 
-   The build and draft-release jobs check out exactly the commit of the push event.
+   The build, formula-build and draft-release jobs check out exactly the commit of the push event.
+   The `formula-build` job builds `hydra.rb` with read access only and passes it on as an artifact. The
+   `draft-release` job runs no dist and no installer; only its step "Create the draft release" has a token.
 4. Check the draft release. It has four archives (aarch64 and x86_64, macOS and Linux), `SHA256SUMS` and
    `hydra.rb`. Download them and run `sha256sum -c SHA256SUMS`.
-5. Publish the draft. This starts the `Formula` workflow, which pushes `hydra.rb` to the tap.
+5. Publish the draft. This starts the `Formula` workflow, which pushes `hydra.rb` to the tap. Only a stable release
+   updates the formula: a release marked as a prerelease, or a tag with a part after the patch number (for example
+   `v1.0.0-rc.1`), does not. The workflow writes a note in its job summary.
 
 The attestation job skips the attestation with a note in its job summary while the repository is private.
 

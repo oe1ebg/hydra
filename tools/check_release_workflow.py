@@ -32,6 +32,7 @@ PERMISSIONS = {
         "gate": {"contents": "read"},
         "build": {"contents": "read"},
         "attest": {"contents": "read", "id-token": "write", "attestations": "write"},
+        "formula-build": {"contents": "read"},
         "draft-release": {"contents": "write"},
     },
     "formula": {"formula": {"contents": "read"}},
@@ -53,10 +54,19 @@ VERIFY_RE = r'\.github/scripts/verify-release-tag\.sh "\$TAG"(?: \.github/allowe
 PLAN_RE = (r'set -euo pipefail\n'
            r'dist plan --tag "\$TAG" --output-format=json \| python3 tools/check_dist_plan\.py --tag "\$TAG"')
 PROFILE_RE = r"cargo build --profile dist --locked"
-DEFAULT_REF_RE = r"^\s+DEFAULT_REF:\s*origin/\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}\s*$"
+DEFAULT_REF_RE = r"^\s+DEFAULT_REF:\s*refs/remotes/origin/\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}\s*$"
 ASSET_QUERY_RE = re.compile(
     r'^\s*[A-Za-z_][A-Za-z0-9_]*="\$\(gh release view [^)]*\)"\s*\|\|\s*'
     r'\{\s*echo "::error::[^"]*";\s*exit 1;?\s*\}\s*$')
+FOUR_LINES = 'test "$(wc -l < SHA256SUMS)" -eq 4'
+SHELL_RE = re.compile(r"(?:^|[\s{,])[\"']?shell[\"']?\s*:")
+DEFAULTS_RE = re.compile(r"(?:^|[\s{,])[\"']?defaults[\"']?\s*:")
+TOKEN_RE = re.compile(r"secrets\.|github\.token|\bGH_TOKEN\b|\bGITHUB_TOKEN\b")
+DRAFT_FORBIDDEN_RE = re.compile(
+    _START + r"(?:(?:\S*/)?dist(?![\w./-])|curl\b|wget\b|cargo\b|rustup\b)", re.M)
+RUN_BLOCK_VALUES = ("|", "|-", "|+")
+STEP_START_RE = re.compile(r"^      - [A-Za-z0-9_-]+:(?:\s|$)")
+PRERELEASE_ENV_RE = r"^\s+PRERELEASE:\s*\$\{\{\s*github\.event\.release\.prerelease\s*\}\}\s*$"
 PUSH_CONDITION_RE = r"steps\.check\.outputs\.go == 'true'"
 
 
@@ -250,6 +260,59 @@ def parse_steps(job_lines):
     return steps
 
 
+def step_form_problems(job_lines):
+    """Lists the step and run forms of a job that parse_steps does not read."""
+    problems = []
+    steps_val, block = job_fields(job_lines).get("steps", ("", []))
+    if steps_val:
+        problems.append("`steps:` is not a block list")
+        return problems
+    i = 0
+    while i < len(block):
+        line = block[i]
+        i += 1
+        ind = indent_of(line)
+        if ind == 6:
+            if not STEP_START_RE.match(line):
+                problems.append(f"the step `{line.strip()[:50]}` is not in the form `- key: value`")
+        elif ind < 8:
+            problems.append(f"the line `{line.strip()[:50]}` is at an indent that the step reader does not use")
+        elif ind == 8 and not re.match(r"^        ([A-Za-z0-9_-]+):\s*(.*)$", line):
+            problems.append(f"the line `{line.strip()[:50]}` in a step is not in the form `key: value`")
+        m = re.match(r"^(?:      - |        )run:\s*(.*)$", line)
+        if m:
+            val = m.group(1).strip()
+            nested = []
+            while i + len(nested) < len(block) and indent_of(block[i + len(nested)]) > 8:
+                nested.append(block[i + len(nested)])
+            if val[:1] in ("|", ">"):
+                if val not in RUN_BLOCK_VALUES:
+                    problems.append(f"the `run: {val}` form")
+            elif not val or val[:1] in "&*!" or nested:
+                problems.append("a `run:` value that is not one line or a `|` block")
+            elif val[:1] in "'\"" and (len(val) < 2 or val[-1] != val[0]):
+                problems.append("a quoted `run:` value that is not closed on its line")
+    return problems
+
+
+def check_forms(fname, jobs, errors):
+    for name, lines in jobs.items():
+        for problem in step_form_problems(lines):
+            errors.append(f"{fname}: job {name}: the step or run form cannot be read: {problem}")
+
+
+def check_keys(fname, lines, jobs, errors):
+    """No `shell:` and no `defaults:` anywhere, and no `if:` on a job other than the gate (see check_gate)."""
+    for line in lines:
+        if SHELL_RE.search(line):
+            errors.append(f"{fname}: `shell:` is not allowed (`{line.strip()[:50]}`)")
+        if DEFAULTS_RE.search(line):
+            errors.append(f"{fname}: `defaults:` is not allowed (`{line.strip()[:50]}`)")
+    for name, job_lines in jobs.items():
+        if name != "gate" and "if" in job_fields(job_lines):
+            errors.append(f"{fname}: job {name} has `if:`, which can skip it")
+
+
 def run_texts(jobs):
     return [(job, s["run"]) for job, lines in jobs.items() for s in parse_steps(lines) if s["run"] is not None]
 
@@ -365,7 +428,7 @@ def check_gate(fname, jobs, errors):
 
 
 def check_checkouts(fname, jobs, errors):
-    for name in ("build", "draft-release"):
+    for name in ("gate", "build", "formula-build", "draft-release"):
         if name not in jobs:
             continue
         checkouts = [s for s in parse_steps(jobs[name]) if (s["uses"] or "").startswith("actions/checkout@")]
@@ -374,6 +437,8 @@ def check_checkouts(fname, jobs, errors):
         for step in checkouts:
             if not any(re.match(r"^\s+ref:\s*\$\{\{\s*github\.sha\s*\}\}\s*$", l) for l in step["with"]):
                 errors.append(f"{fname}: the checkout of job {name} does not use ref: ${{{{ github.sha }}}}")
+            if name != "gate" and not any(re.match(r"^\s+persist-credentials:\s*false\s*$", l) for l in step["with"]):
+                errors.append(f"{fname}: the checkout of job {name} does not use persist-credentials: false")
 
 
 def check_matrix(fname, jobs, errors):
@@ -388,8 +453,36 @@ def check_matrix(fname, jobs, errors):
         errors.append(f"{fname}: a matrix entry has a form that the check cannot read")
 
 
+def check_draft_and_formula_build(fname, jobs, errors):
+    if "formula-build" not in jobs:
+        errors.append(f"{fname}: the job `formula-build` is missing")
+    else:
+        needs = job_needs(jobs["formula-build"])
+        for need in ("gate", "build"):
+            if need not in needs:
+                errors.append(f"{fname}: job formula-build does not need {need}")
+    if "draft-release" in jobs:
+        needs = job_needs(jobs["draft-release"])
+        for need in ("gate", "build", "formula-build"):
+            if need not in needs:
+                errors.append(f"{fname}: job draft-release does not need {need}")
+        for step in parse_steps(jobs["draft-release"]):
+            if step["run"] is not None and DRAFT_FORBIDDEN_RE.search(step["run"]):
+                errors.append(f"{fname}: the draft-release job runs a build tool, an installer or a download "
+                              f"(`{step['run'].strip().splitlines()[0][:50]}`)")
+    # The token: only in the env of the step "Create the draft release" of the draft-release job.
+    for job, job_lines in jobs.items():
+        skip = False
+        for line in job_lines:
+            if indent_of(line) == 6 and line.lstrip().startswith("- "):
+                skip = job == "draft-release" and line.strip() == "- name: Create the draft release"
+            if not skip and TOKEN_RE.search(line):
+                errors.append(f"{fname}: job {job} uses a token or a secret outside the step "
+                              f"\"Create the draft release\" (`{line.strip()[:50]}`)")
+
+
 def check_release(fname, text, lines, blocks, jobs, errors):
-    for need in ("gate", "draft-release", "attest"):
+    for need in ("gate", "draft-release", "attest", "formula-build"):
         if need not in jobs:
             errors.append(f"{fname}: the job `{need}` is missing")
     if "gate" in jobs:
@@ -415,9 +508,13 @@ def check_release(fname, text, lines, blocks, jobs, errors):
         errors.append(f"{fname}: the combined checksum file name SHA256SUMS is missing")
     if not re.search(r"sha256sum -c SHA256SUMS", text):
         errors.append(f"{fname}: SHA256SUMS is not checked with `sha256sum -c`")
-    draft = "\n".join(jobs.get("draft-release", []))
-    if not re.search(r'test "\$\(wc -l < SHA256SUMS\)" -eq 4', draft):
+    draft_runs = [s["run"] for s in parse_steps(jobs.get("draft-release", [])) if s["run"] is not None]
+    if not any(l == FOUR_LINES for run in draft_runs for l in run.splitlines()):
         errors.append(f"{fname}: the draft-release job does not check that SHA256SUMS has four lines")
+    check_draft_and_formula_build(fname, jobs, errors)
+    for line in blocks.get("env", []):
+        if TOKEN_RE.search(line):
+            errors.append(f"{fname}: the top-level env has a token or a secret (`{line.strip()[:50]}`)")
     check_gate(fname, jobs, errors)
     check_checkouts(fname, jobs, errors)
     check_matrix(fname, jobs, errors)
@@ -453,6 +550,10 @@ def check_formula(fname, text, jobs, errors):
     run = check[0]["run"] or "" if check else ""
     if not check:
         errors.append(f"{fname}: the formula job has no step with the id `check`")
+    if not any(re.match(PRERELEASE_ENV_RE, l) for lines in jobs.values() for l in job_fields(lines).get("env", ("", []))[1]):
+        errors.append(f"{fname}: the formula job does not read PRERELEASE from github.event.release.prerelease")
+    if not re.search(r"prerelease", run) or 'PRERELEASE:-}" = "true"' not in run:
+        errors.append(f"{fname}: the check step does not stop for a prerelease")
     if not re.search(r"is not a version tag", run):
         errors.append(f"{fname}: no stop with a reason for a tag that is not a version tag")
     if not re.search(r"grep -qx 'hydra\.rb'", run):
@@ -478,6 +579,8 @@ def check_workflow_file(path, kind, errors):
         return
     check_triggers(fname, blocks, errors, "tags" if kind == "release" else "release")
     check_uses(fname, lines, errors)
+    check_keys(fname, lines, jobs, errors)
+    check_forms(fname, jobs, errors)
     check_permissions(fname, kind, blocks, jobs, errors)
     check_text_rules(fname, text, errors)
     check_runs(fname, kind, jobs, errors)
