@@ -287,6 +287,19 @@ class CheckerTest(unittest.TestCase):
                   "    needs: [gate, build, formula-build]\n    runs-on: ubuntu-22.04\n    permissions:\n      contents: write\n    env:\n      " + token)
         self.assertFails("job draft-release uses a token")
 
+    def test_token_in_a_job_env_after_the_draft_step(self):
+        path = self.wf / "release.yml"
+        text = path.read_text()
+        self.assertTrue(text.rstrip().endswith("release/*"))
+        path.write_text(text.rstrip("\n") + "\n    env:\n      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n")
+        self.assertFails("job draft-release uses a token")
+
+    def test_step_list_at_the_job_indent(self):
+        path = self.wf / "release.yml"
+        text = path.read_text()
+        path.write_text(text.rstrip("\n") + "\n    - run: echo x\n")
+        self.assertFails("is not in the form")
+
     def test_other_secret_in_a_step(self):
         self.edit("release.yml", "          name: formula\n          path: target/distrib/hydra.rb\n",
                   "          name: formula\n          path: target/distrib/hydra.rb\n          token: ${{ secrets.OTHER }}\n")
