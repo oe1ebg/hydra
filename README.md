@@ -116,3 +116,17 @@ share only the output of `--shared`.
 A file over 64 MiB, a folder and a named pipe are refused with exit code 1.
 
 `hydra --help` lists the commands. A session with a real radio needs the owner's go.
+
+## Linux
+
+On Linux, your user needs access to the USB device of the radio. A device permission rule gives it. The rule gives
+access to the user at the seat: it needs no group, and hydra needs no root. It is not tested yet on Linux with a radio.
+
+1. Print the rule with `hydra udev-rule`, or copy the file `70-hydra.rules` from the archive. The command only prints
+   and writes no file.
+2. Put the rule into `/etc/udev/rules.d/` with the same file name, for example
+   `hydra udev-rule | sudo tee /etc/udev/rules.d/70-hydra.rules`. You must keep the file name `70-hydra.rules`: a rule
+   file with a later name can undo the access.
+3. Reload the rules with `udevadm control --reload-rules`.
+4. Run `udevadm trigger`, or disconnect the radio and connect it again.
+5. Check the access with `hydra radio-info`.

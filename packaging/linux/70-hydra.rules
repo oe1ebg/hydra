@@ -1,0 +1,5 @@
+# hydra: give the user at the seat access to the USB device of a supported radio.
+# Install this file as /etc/udev/rules.d/70-hydra.rules (keep the file name), then run
+# `udevadm control --reload-rules` and `udevadm trigger`, or connect the radio again.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="238b", ATTR{idProduct}=="0a11", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="238b", ATTR{idProduct}=="0a12", TAG+="uaccess"

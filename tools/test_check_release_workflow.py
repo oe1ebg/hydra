@@ -647,7 +647,8 @@ class DistPlanTest(unittest.TestCase):
     @staticmethod
     def plan(archives=None, installers=("hydra.rb",), tag="v1.0.0", extra=()):
         archives = [f"hydra-{t}.tar.xz" for t in cdp.TARGETS] if archives is None else archives
-        artifacts = {n: {"kind": "executable-zip"} for n in archives}
+        assets = [{"name": "hydra", "kind": "executable"}, {"name": cdp.RULE_FILE, "kind": "unknown"}]
+        artifacts = {n: {"kind": "executable-zip", "assets": assets} for n in archives}
         artifacts.update({n: {"kind": "installer"} for n in installers})
         artifacts.update({f"{n}.sha256": {"kind": "checksum"} for n in archives})
         artifacts.update(dict(extra))
@@ -677,6 +678,17 @@ class DistPlanTest(unittest.TestCase):
         code, err = self.run_main(json.dumps(self.plan(installers=("hydra.rb", "hydra-installer.sh"))))
         self.assertEqual(code, 1)
         self.assertIn("hydra-installer.sh", err)
+
+    def test_archive_without_the_rule_file(self):
+        plan = self.plan()
+        name = f"hydra-{cdp.TARGETS[0]}.tar.xz"
+        plan["artifacts"][name]["assets"] = [{"name": "hydra", "kind": "executable"}]
+        code, err = self.run_main(json.dumps(plan))
+        self.assertEqual(code, 1)
+        self.assertIn(name, err)
+        self.assertIn(cdp.RULE_FILE, err)
+        del plan["artifacts"][name]["assets"]
+        self.assertEqual(self.run_main(json.dumps(plan))[0], 1)
 
     def test_missing_formula(self):
         code, err = self.run_main(json.dumps(self.plan(installers=())))

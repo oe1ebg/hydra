@@ -146,7 +146,7 @@ pub const MSG_NO_DEVICE: &str =
 pub const MSG_IN_USE: &str =
     "The radio is in use by another program. Close the other program and try again.";
 /// The user message for a USB device that the operating system does not let the user use.
-pub const MSG_NO_PERMISSION: &str = "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again.";
+pub const MSG_NO_PERMISSION: &str = "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again. Run `hydra udev-rule` for the rule that gives your user access.";
 /// The user message for a radio that does not answer.
 pub const MSG_NO_ANSWER: &str = "The radio did not answer. Check that the radio is switched on and that the USB cable is connected, then try again.";
 const MSG_STOPPED: &str = "The read was stopped. No file was saved.";
