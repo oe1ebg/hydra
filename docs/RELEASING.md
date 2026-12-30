@@ -10,8 +10,8 @@ their structure in `tools/ci.sh`; it reads the folder that has them.
 ## One-time set-up
 
 1. **Public signing key.** Add the owner's public SSH signing key to `.github/allowed_signers` on the default branch,
-   in allowed-signers format, one line. A key looks like this:
-   `owner namespaces="git" ssh-ed25519 AAAA...`. The gate reads the file from the default
+   in allowed-signers format, one line. A line has a principal, the
+   option `namespaces="git"`, the key type and the key (see `ssh-keygen(1)`, section ALLOWED SIGNERS). The gate reads the file from the default
    branch, never from the tag. **While the file is missing or empty on the default branch, the gate stops every
    tag** and no build runs. The file is not part of the change that added the workflow: the owner adds it.
 2. **Tap secret.** Create the repository secret `HOMEBREW_TAP_TOKEN`: a token with write access to the tap
