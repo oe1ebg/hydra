@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Tests for tools/check_release_workflow.py and .github/scripts/verify-release-tag.sh."""
+"""Tests for tools/check_release_workflow.py, tools/check_dist_plan.py and .github/scripts/verify-release-tag.sh."""
+import contextlib
+import io
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -9,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import check_dist_plan as cdp  # noqa: E402
 import check_release_workflow as crw  # noqa: E402
 
 VERIFY = ROOT / ".github" / "scripts" / "verify-release-tag.sh"
@@ -20,11 +25,29 @@ def workflow_dir():
     return crw.find_workflows(ROOT, None)
 
 
+CI_STEP = "      - name: Run tools/ci.sh\n        run: tools/ci.sh\n"
+VERIFY_RUN = '        run: .github/scripts/verify-release-tag.sh "$TAG"\n'
+PLAN_RUN = (
+    "        run: |\n          set -euo pipefail\n"
+    '          dist plan --tag "$TAG" --output-format=json | python3 tools/check_dist_plan.py --tag "$TAG"\n'
+)
+ASSET_LINE = (
+    '            assets="$(gh release view "$TAG" --json assets --jq \'.assets[].name\')" || '
+    '{ echo "::error::The query of the release assets of $TAG failed."; exit 1; }\n'
+)
+
+
+def block_run(command_lines):
+    """A `run: |` block for the given lines, at the indent of a step key."""
+    return "        run: |\n" + "".join(f"          {l}\n" for l in command_lines)
+
+
 class CheckerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="hydra-relwf."))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        shutil.copy(ROOT / "dist-workspace.toml", self.tmp / "dist-workspace.toml")
+        for name in ("dist-workspace.toml", "Cargo.toml"):
+            shutil.copy(ROOT / name, self.tmp / name)
         self.wf = self.tmp / "release-staging"
         self.wf.mkdir()
         for name in ("release.yml", "formula.yml"):
@@ -36,9 +59,21 @@ class CheckerTest(unittest.TestCase):
         self.assertIn(old, text)
         path.write_text(text.replace(old, new, count))
 
+    def edit_nth(self, name, old, new, n):
+        """Replaces the n-th (from 0) occurrence of `old`."""
+        path = self.wf / name
+        text = path.read_text()
+        parts = text.split(old)
+        self.assertGreater(len(parts), n + 1)
+        path.write_text(old.join(parts[: n + 1]) + new + old.join(parts[n + 1:]))
+
+    def add_step(self, run, name="release.yml"):
+        self.edit(name, CI_STEP, CI_STEP + f"      - run: {run}\n")
+
     def errors(self):
         errs = []
         crw.check_dist_config(self.tmp, errs)
+        crw.check_cargo_profile(self.tmp, errs)
         for name, kind in (("release.yml", "release"), ("formula.yml", "formula")):
             crw.check_workflow_file(self.wf / name, kind, errs)
         return errs
@@ -47,13 +82,23 @@ class CheckerTest(unittest.TestCase):
         errs = self.errors()
         self.assertTrue(any(needle in e for e in errs), f"{needle!r} not in {errs}")
 
-    def test_committed_files_pass(self):
+    def assertPasses(self):
         self.assertEqual(self.errors(), [])
+
+    def fresh(self):
+        self.setUp()
+
+    def test_committed_files_pass(self):
+        self.assertPasses()
         self.assertEqual(crw.main([]), 0)
 
+    # --- triggers, pins
     def test_pull_request_trigger(self):
-        self.edit("release.yml", "on:\n  push:", "on:\n  pull_request:\n  push:")
-        self.assertFails("pull_request")
+        for event in ("pull_request", "pull_request_target"):
+            with self.subTest(event=event):
+                self.fresh()
+                self.edit("release.yml", "on:\n  push:", f"on:\n  {event}:\n  push:")
+                self.assertFails(event)
 
     def test_branch_trigger(self):
         self.edit("release.yml", "    tags:", "    branches:\n      - main\n    tags:")
@@ -63,16 +108,29 @@ class CheckerTest(unittest.TestCase):
         self.edit("release.yml", "'v[0-9]+.[0-9]+.[0-9]+*'", "'**'")
         self.assertFails("not a version pattern")
 
+    def test_formula_on_tag_push(self):
+        self.edit("formula.yml", "  release:\n    types: [published]", "  push:\n    tags: ['v[0-9]+.[0-9]+.[0-9]+*']")
+        self.assertFails("only trigger must be `release`")
+
     def test_uses_with_tag_branch_or_short_sha(self):
         for ref in ("v6", "main", "d23441a"):
             with self.subTest(ref=ref):
-                self.setUp()
+                self.fresh()
                 self.edit("release.yml", f"actions/checkout@{SHA}", f"actions/checkout@{ref}")
                 self.assertFails("40-character")
 
+    # --- permissions
     def test_top_level_permissions(self):
         self.edit("release.yml", "on:\n", "permissions:\n  contents: read\n\non:\n")
         self.assertFails("top level")
+
+    def test_inline_write_permissions(self):
+        for form in ("write-all", "{ contents: write }", "{contents: write, id-token: write}"):
+            with self.subTest(form=form):
+                self.fresh()
+                self.edit("release.yml", "    permissions:\n      contents: read\n    strategy:",
+                          f"    permissions: {form}\n    strategy:")
+                self.assertFails("in job build")
 
     def test_contents_write_in_other_job(self):
         self.edit("release.yml", "    permissions:\n      contents: read\n    strategy:",
@@ -88,6 +146,22 @@ class CheckerTest(unittest.TestCase):
         self.edit("formula.yml", "      contents: read\n", "      contents: read\n      attestations: write\n")
         self.assertFails("attestations: write in job formula")
 
+    def test_permission_beyond_the_list_of_each_job(self):
+        for job in ("gate", "attest", "draft-release"):
+            with self.subTest(job=job):
+                self.fresh()
+                path = self.wf / "release.yml"
+                text = path.read_text()
+                at = text.index("    permissions:\n", text.index(f"\n  {job}:\n"))
+                at += len("    permissions:\n")
+                path.write_text(text[:at] + "      packages: write\n" + text[at:])
+                self.assertFails(f"packages: write in job {job}")
+
+    def test_job_without_its_permission(self):
+        self.edit("release.yml", "      id-token: write\n", "")
+        self.assertFails("lacks id-token: write")
+
+    # --- structure of the release
     def test_missing_gate(self):
         self.edit("release.yml", "\n  gate:\n", "\n  other:\n")
         self.assertFails("the job `gate` is missing")
@@ -108,38 +182,124 @@ class CheckerTest(unittest.TestCase):
         self.edit("release.yml", "uses: actions/attest@", "uses: actions/other@")
         self.assertFails("no attestation step")
 
+    def test_attest_without_skip_note(self):
+        self.edit("release.yml", "GITHUB_STEP_SUMMARY", "SOMEWHERE_ELSE", count=9)
+        self.assertFails("writes no skip note")
+
     def test_wrong_checksum_name(self):
         text = (self.wf / "release.yml").read_text().replace("SHA256SUMS", "SUMS")
         (self.wf / "release.yml").write_text(text)
         self.assertFails("SHA256SUMS")
 
-    def test_forbidden_steps(self):
-        for step in ("gh release edit v1 --draft=false", "git tag v1", "git push origin v1", "dist host --steps=release"):
-            with self.subTest(step=step):
-                self.setUp()
-                self.edit("release.yml", "run: tools/ci.sh", f"run: tools/ci.sh\n      - run: {step}")
-                self.assertTrue(self.errors())
-
-    def test_arm_runner_missing(self):
-        self.edit("release.yml", "ubuntu-22.04-arm", "ubuntu-22.04")
-        self.assertFails("native ARM")
+    def test_four_line_test_of_sha256sums(self):
+        self.edit("release.yml", 'test "$(wc -l < SHA256SUMS)" -eq 4', "true")
+        self.assertFails("four lines")
 
     def test_tap_secret_outside_formula(self):
         self.edit("release.yml", "env:\n  DIST_VERSION", "env:\n  X: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n  DIST_VERSION")
         self.assertFails("tap secret")
 
-    def test_formula_on_tag_push(self):
-        self.edit("formula.yml", "  release:\n    types: [published]", "  push:\n    tags: ['v[0-9]+.[0-9]+.[0-9]+*']")
-        self.assertFails("only trigger must be `release`")
+    # --- the gate
+    def test_gate_without_ci_script(self):
+        self.edit("release.yml", CI_STEP, "")
+        self.assertFails("does not run tools/ci.sh")
 
-    def test_formula_missing_secret_message(self):
-        self.edit("formula.yml", "The owner creates it", "Create it")
-        self.assertFails("missing-secret message")
+    def test_gate_step_named_ci_but_not_calling_it(self):
+        self.edit("release.yml", CI_STEP, "      - name: Run tools/ci.sh\n        run: echo done\n")
+        self.assertFails("does not run tools/ci.sh")
+
+    def test_gate_without_tag_verification(self):
+        self.edit("release.yml", VERIFY_RUN, '        run: echo "verify-release-tag.sh"\n')
+        self.assertFails("does not verify the tag")
+
+    def test_gate_without_dist_plan_check(self):
+        self.edit("release.yml", PLAN_RUN, '        run: dist plan --tag "$TAG"\n')
+        self.assertFails("does not run the dist plan check")
+
+    def test_gate_without_dist_profile_build(self):
+        self.edit("release.yml", "cargo build --profile dist --locked", "cargo build --release --locked")
+        self.assertFails("does not build with the dist profile")
+
+    def test_gate_without_default_ref(self):
+        self.edit("release.yml", "          DEFAULT_REF: origin/${{ github.event.repository.default_branch }}\n",
+                  "          DEFAULT_REF: origin/main\n")
+        self.assertFails("DEFAULT_REF")
+
+    def test_gate_with_dist_generate(self):
+        self.add_step("dist generate")
+        self.assertFails("dist generate")
+
+    def test_ignored_result_of_the_verification(self):
+        forms = {
+            "or true": ['.github/scripts/verify-release-tag.sh "$TAG" || true'],
+            "or colon": ['.github/scripts/verify-release-tag.sh "$TAG" || :'],
+            "or exit 0": ['.github/scripts/verify-release-tag.sh "$TAG" || exit 0'],
+            "set +e": ["set +e", '.github/scripts/verify-release-tag.sh "$TAG"'],
+            "negated": ['! .github/scripts/verify-release-tag.sh "$TAG"'],
+            "in if": ['if .github/scripts/verify-release-tag.sh "$TAG"; then echo ok; fi'],
+            "then true": ['.github/scripts/verify-release-tag.sh "$TAG"; true'],
+            "other key file": ['.github/scripts/verify-release-tag.sh "$TAG" other_keys'],
+        }
+        for label, lines in forms.items():
+            with self.subTest(form=label):
+                self.fresh()
+                run = VERIFY_RUN if len(lines) == 1 and "\n" not in lines[0] and "if " not in lines[0] else VERIFY_RUN
+                self.edit("release.yml", run, block_run(lines))
+                self.assertFails("does not verify the tag")
+
+    def test_condition_or_continue_on_error_on_the_verification(self):
+        for key in ("if: false", "continue-on-error: true"):
+            with self.subTest(key=key):
+                self.fresh()
+                self.edit("release.yml", "      - name: Verify the tag\n", f"      - name: Verify the tag\n        {key}\n")
+                self.assertFails("gate step")
+
+    def test_continue_on_error_on_the_gate_job(self):
+        self.edit("release.yml", "    name: gate\n", "    name: gate\n    continue-on-error: true\n")
+        self.assertFails("gate job has `continue-on-error`")
+
+    def test_condition_on_the_ci_step(self):
+        self.edit("release.yml", CI_STEP, "      - name: Run tools/ci.sh\n        if: false\n        run: tools/ci.sh\n")
+        self.assertFails("gate step")
+
+    # --- the checkout, the matrix, the runners
+    def test_checkout_without_github_sha(self):
+        for n, job in ((1, "build"), (2, "draft-release")):
+            with self.subTest(job=job):
+                self.fresh()
+                self.edit_nth("release.yml", "          ref: ${{ github.sha }}\n", "", n)
+                self.assertFails(f"checkout of job {job}")
+
+    def test_runner_labels(self):
+        self.assertPasses()
+        text = (self.wf / "release.yml").read_text()
+        for target, label in crw.RUNNERS.items():
+            self.assertIn(f"target: {target}, runner: {label} }}", text)
+
+    def test_retired_macos_label(self):
+        self.edit("release.yml", "runner: macos-15 }", "runner: macos-14 }")
+        self.assertFails("macos-14")
+
+    def test_wrong_runner_for_a_target(self):
+        self.edit("release.yml", "ubuntu-22.04-arm", "ubuntu-22.04")
+        self.assertFails("aarch64-unknown-linux-gnu must build on ubuntu-22.04-arm")
+
+    def test_fifth_or_windows_or_missing_target(self):
+        win = "          - { target: x86_64-pc-windows-msvc, runner: windows-2022 }\n"
+        last = "          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }\n"
+        self.edit("release.yml", last, last + win)
+        self.assertFails("exactly the targets")
+        self.assertFails("Windows")
+        self.fresh()
+        self.edit("release.yml", last, "")
+        self.assertFails("exactly the targets")
 
     def test_dist_config_targets_and_installers(self):
         path = self.tmp / "dist-workspace.toml"
         text = path.read_text()
         path.write_text(text.replace('"x86_64-unknown-linux-gnu"]', '"x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]'))
+        self.assertFails("targets must be exactly")
+        path.write_text(text.replace('"x86_64-unknown-linux-gnu"]', "]").replace(', ]', "]"))
         self.assertFails("targets must be exactly")
         path.write_text(text.replace('installers = ["homebrew"]', 'installers = ["shell", "homebrew"]'))
         self.assertFails("installers")
@@ -149,14 +309,31 @@ class CheckerTest(unittest.TestCase):
         path.write_text(path.read_text().replace(SHA, "d23441a"))
         self.assertFails("40-character")
 
+    def test_dist_profile(self):
+        path = self.tmp / "Cargo.toml"
+        text = path.read_text()
+        path.write_text(text.replace("[profile.dist]", "[profile.other]"))
+        self.assertFails("[profile.dist] section is missing")
+        path.write_text(text.replace('lto = "thin"', 'lto = "fat"'))
+        self.assertFails('lto = "thin"')
+        path.write_text(text.replace('inherits = "release"', 'inherits = "dev"'))
+        self.assertFails('inherits = "release"')
+
     def test_dist_version_must_match(self):
-        path = self.tmp / "dist-workspace.toml"
-        path.write_text(path.read_text().replace('cargo-dist-version = "0.34.0"', 'cargo-dist-version = "0.99.0"'))
-        errs = []
-        version = crw.check_dist_config(self.tmp, errs)
-        self.assertEqual(version, "0.99.0")
-        self.assertIn('DIST_VERSION: "0.99.0"', 'DIST_VERSION: "0.99.0"')
-        self.assertNotIn('DIST_VERSION: "0.99.0"', (self.wf / "release.yml").read_text())
+        def main():
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = crw.main(["--root", str(self.tmp), "--workflows", str(self.wf)])
+            return code, err.getvalue()
+
+        self.assertEqual(main()[0], 0)
+        toml = self.tmp / "dist-workspace.toml"
+        toml.write_text(toml.read_text().replace('cargo-dist-version = "0.34.0"', 'cargo-dist-version = "0.99.0"'))
+        code, err = main()
+        self.assertNotEqual(code, 0)
+        self.assertIn('DIST_VERSION must be 0.99.0', err)
+        self.edit("release.yml", 'DIST_VERSION: "0.34.0"', 'DIST_VERSION: "0.99.0"')
+        self.assertEqual(main()[0], 0)
 
     def test_staged_folder_is_used(self):
         root = self.tmp
@@ -165,9 +342,157 @@ class CheckerTest(unittest.TestCase):
         shutil.copy(self.wf / "release.yml", root / ".github" / "workflows" / "release.yml")
         self.assertEqual(crw.find_workflows(root, None), root / ".github" / "workflows")
 
+    # --- publishing, tags, notarisation
+    def test_publishing_calls_in_every_spelling(self):
+        steps = [
+            "gh api repos/o/r/releases", "gh  release   edit v1 --draft=false", "gh -R o/r release edit v1",
+            "gh --repo o/r release edit v1", "gh release delete v1", "gh release edit v1 --prerelease",
+        ]
+        for step in steps:
+            for name in ("release.yml", "formula.yml"):
+                with self.subTest(step=step, name=name):
+                    self.fresh()
+                    if name == "release.yml":
+                        self.add_step(step)
+                    else:
+                        self.edit(name, "      - name: Push the formula", f"      - run: {step}\n      - name: Push the formula")
+                    self.assertTrue(self.errors())
 
-def run(cmd, cwd, check=True):
-    return subprocess.run(cmd, cwd=cwd, check=check, capture_output=True, text=True)
+    def test_git_write_commands_in_every_spelling(self):
+        steps = ["git push origin v1", "git  push", "git -C x push", "git -c a=b push", "/usr/bin/git push",
+                 "git tag v1", "git -C x -c a=b tag -a v1", "echo x; git push", "dist host --steps=release"]
+        for step in steps:
+            with self.subTest(step=step):
+                self.fresh()
+                self.add_step(step)
+                self.assertFails("git push" if "git" in step else "dist host")
+
+    def test_second_git_push_in_formula(self):
+        self.edit("formula.yml", "      - name: Push the formula", "      - run: git -C tap push\n      - name: Push the formula")
+        self.assertFails("outside the formula push step")
+
+    def test_normal_commands_pass(self):
+        self.add_step("curl --proto '=https' -LsSf https://example.com/a//b -o x")
+        self.add_step("gh release view v1 --json assets")
+        self.add_step("git -C x commit -m 'tag it' && git fetch --no-tags origin")
+        self.assertPasses()
+
+    def test_draft_release_command_and_trigger_pass(self):
+        text = (self.wf / "release.yml").read_text()
+        self.assertIn("gh release create", text)
+        self.assertIn("on:\n  push:", text)
+        self.assertPasses()
+
+    def test_publish_step_for_the_draft(self):
+        self.add_step("gh release edit v1 --draft=false")
+        self.assertFails("undrafts")
+
+    def test_notarisation_step(self):
+        self.add_step("xcrun notarytool submit x.zip")
+        self.assertFails("notaris")
+
+    # --- the formula job
+    def test_formula_missing_secret_message(self):
+        self.edit("formula.yml", "The owner creates it", "Create it")
+        self.assertFails("missing-secret message")
+
+    def test_formula_stops_for_a_tag_that_is_not_a_version(self):
+        self.edit("formula.yml", "is not a version tag", "is odd")
+        self.assertFails("not a version tag")
+
+    def test_formula_checks_the_asset(self):
+        self.edit("formula.yml", "grep -qx 'hydra.rb'", "grep -qx 'other.rb'")
+        self.assertFails("hydra.rb asset")
+
+    def test_failed_release_query_must_fail_the_job(self):
+        forms = [
+            "            if ! gh release view \"$TAG\" --json assets --jq '.assets[].name' | grep -qx 'hydra.rb'; then\n"
+            "              assets=\n",
+            "            assets=\"$(gh release view \"$TAG\" --json assets --jq '.assets[].name')\" || true\n",
+            "            assets=\"$(gh release view \"$TAG\" --json assets --jq '.assets[].name')\"\n",
+            "            if assets=\"$(gh release view \"$TAG\" --json assets --jq '.assets[].name')\"; then :; fi\n",
+        ]
+        for form in forms:
+            with self.subTest(form=form):
+                self.fresh()
+                self.edit("formula.yml", ASSET_LINE, form)
+                self.assertFails("failed query")
+
+    def test_tap_token_outside_the_push_step(self):
+        self.edit("formula.yml", "      GH_REPO: ${{ github.repository }}\n",
+                  "      GH_REPO: ${{ github.repository }}\n      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n")
+        self.assertFails("outside the push step")
+        self.fresh()
+        self.edit("formula.yml", "        id: check\n",
+                  "        id: check\n        env:\n          T: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n")
+        self.assertFails("outside the push step")
+
+    def test_push_step_without_its_condition(self):
+        self.edit("formula.yml", "        if: steps.check.outputs.go == 'true'\n", "")
+        self.assertFails("push step needs the condition")
+
+
+class DistPlanTest(unittest.TestCase):
+    @staticmethod
+    def plan(archives=None, installers=("hydra.rb",), tag="v1.0.0", extra=()):
+        archives = [f"hydra-{t}.tar.xz" for t in cdp.TARGETS] if archives is None else archives
+        artifacts = {n: {"kind": "executable-zip"} for n in archives}
+        artifacts.update({n: {"kind": "installer"} for n in installers})
+        artifacts.update({f"{n}.sha256": {"kind": "checksum"} for n in archives})
+        artifacts.update(dict(extra))
+        return {"announcement_tag": tag, "artifacts": artifacts}
+
+    def run_main(self, text, *args):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = cdp.main(list(args), stdin=io.StringIO(text))
+        return code, err.getvalue()
+
+    def test_right_plan_passes(self):
+        self.assertEqual(self.run_main(json.dumps(self.plan()))[0], 0)
+        self.assertEqual(self.run_main(json.dumps(self.plan()), "--tag", "v1.0.0")[0], 0)
+
+    def test_missing_archive(self):
+        archives = [f"hydra-{t}.tar.xz" for t in cdp.TARGETS][1:]
+        code, err = self.run_main(json.dumps(self.plan(archives=archives)))
+        self.assertEqual(code, 1)
+        self.assertIn("hydra-aarch64-apple-darwin.tar.xz", err)
+
+    def test_extra_archive_or_installer(self):
+        archives = [f"hydra-{t}.tar.xz" for t in cdp.TARGETS] + ["hydra-x86_64-pc-windows-msvc.zip"]
+        code, err = self.run_main(json.dumps(self.plan(archives=archives)))
+        self.assertEqual(code, 1)
+        self.assertIn("windows", err)
+        code, err = self.run_main(json.dumps(self.plan(installers=("hydra.rb", "hydra-installer.sh"))))
+        self.assertEqual(code, 1)
+        self.assertIn("hydra-installer.sh", err)
+
+    def test_missing_formula(self):
+        code, err = self.run_main(json.dumps(self.plan(installers=())))
+        self.assertEqual(code, 1)
+        self.assertIn("hydra.rb", err)
+
+    def test_other_tag(self):
+        code, err = self.run_main(json.dumps(self.plan(tag="v2.0.0")), "--tag", "v1.0.0")
+        self.assertEqual(code, 1)
+        self.assertIn("v2.0.0", err)
+
+    def test_not_json_or_no_artifacts(self):
+        self.assertEqual(self.run_main("not json")[0], 1)
+        self.assertEqual(self.run_main("")[0], 1)
+        self.assertEqual(self.run_main("{}")[0], 1)
+        self.assertEqual(self.run_main('{"artifacts": {}}')[0], 1)
+        self.assertEqual(self.run_main("[]")[0], 1)
+
+    def test_ci_script_checks_the_plan_and_not_generate(self):
+        ci = (ROOT / "tools" / "ci.sh").read_text()
+        self.assertIn("check_dist_plan.py", ci)
+        self.assertNotIn("dist generate", ci)
+
+
+
+def run(cmd, cwd, check=True, env=None, input=None):
+    return subprocess.run(cmd, cwd=cwd, check=check, capture_output=True, text=True, env=env, input=input)
 
 
 @unittest.skipUnless(shutil.which("ssh-keygen") and shutil.which("git"), "ssh-keygen or git is missing")
@@ -175,67 +500,143 @@ class VerifyTagTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="hydra-tag."))
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        (self.tmp / "home").mkdir()
+        (self.tmp / "scratch").mkdir()
+        # No key, setting or file of the user is read: home, config and temporary files stay in the temp directory.
+        self.env = {k: v for k, v in os.environ.items()
+                    if not k.startswith(("GIT_", "GITHUB_", "SSH_")) and k != "DEFAULT_REF"}
+        self.env.update(HOME=str(self.tmp / "home"), TMPDIR=str(self.tmp / "scratch"),
+                        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         for name in ("owner", "other"):
-            run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(self.tmp / name)], self.tmp)
+            run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", str(self.tmp / name)],
+                self.tmp, env=self.env)
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
-        self.git("init", "-q")
+        self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
         self.git("config", "gpg.format", "ssh")
         self.git("config", "commit.gpgsign", "false")
-        self.git("commit", "-q", "--allow-empty", "-m", "x")
+        self.git("commit", "-q", "--allow-empty", "-m", "base")
         self.keys = self.repo / ".github"
         self.keys.mkdir()
         pub = (self.tmp / "owner.pub").read_text().split()
         (self.keys / "allowed_signers").write_text(f'owner namespaces="git" {pub[0]} {pub[1]}\n')
+        self.git("add", ".github")
+        self.git("commit", "-q", "-m", "keys")
 
-    def git(self, *args):
-        return run(["git", *args], self.repo)
+    def git(self, *args, input=None):
+        return run(["git", *args], self.repo, env=self.env, input=input)
+
+    def commit_of(self, ref):
+        return self.git("rev-parse", f"{ref}^{{commit}}").stdout.strip()
 
     def sign_with(self, key):
         self.git("config", "user.signingkey", str(self.tmp / f"{key}.pub"))
 
-    def verify(self, tag):
-        return run([str(VERIFY), tag], self.repo, check=False)
+    def signed_tag(self, name="v1.0.0", key="owner", on="HEAD"):
+        self.sign_with(key)
+        self.git("tag", "-f", "-s", "-m", "t", name, on)
 
-    def test_signed_tag_passes(self):
-        self.sign_with("owner")
-        self.git("tag", "-s", "-m", "t", "v1.0.0")
-        r = self.verify("v1.0.0")
+    def verify(self, tag="v1.0.0", sha="HEAD", default_ref="main", **env):
+        e = dict(self.env)
+        if sha is not None:
+            e["GITHUB_SHA"] = self.commit_of(sha) if not (len(sha) == 40 and sha.isalnum()) else sha
+        if default_ref is not None:
+            e["DEFAULT_REF"] = default_ref
+        e.update(env)
+        return run([str(VERIFY), tag], self.repo, check=False, env=e)
+
+    def assertRejected(self, r, *needles):
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        for needle in needles:
+            self.assertIn(needle, r.stderr)
+
+    def test_signed_merged_tag_passes(self):
+        self.signed_tag()
+        r = self.verify()
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_moved_tag(self):
+        self.signed_tag()
+        pushed = self.commit_of("HEAD")
+        self.git("commit", "-q", "--allow-empty", "-m", "later")
+        self.signed_tag()
+        moved = self.commit_of("HEAD")
+        r = self.verify(sha=pushed)
+        self.assertRejected(r, pushed, moved)
+        self.assertEqual(self.verify(sha=moved).returncode, 0)
+
+    def test_commit_not_on_the_default_branch(self):
+        self.git("checkout", "-q", "-b", "side")
+        self.git("commit", "-q", "--allow-empty", "-m", "side")
+        self.signed_tag()
+        side = self.commit_of("HEAD")
+        self.git("checkout", "-q", "main")
+        r = self.verify(sha=side)
+        self.assertRejected(r, "not on the default branch")
+
+    def test_openpgp_signature(self):
+        commit = self.commit_of("HEAD")
+        body = (f"object {commit}\ntype commit\ntag v1.0.0\ntagger Test <test@example.invalid> 1700000000 +0000\n\n"
+                "msg\n-----BEGIN PGP SIGNATURE-----\n\nAAAA\n-----END PGP SIGNATURE-----\n")
+        obj = self.git("hash-object", "-t", "tag", "-w", "--stdin", input=body).stdout.strip()
+        self.git("update-ref", "refs/tags/v1.0.0", obj)
+        r = self.verify()
+        self.assertRejected(r, "Only SSH signatures are accepted")
+
     def test_tag_signed_with_other_key(self):
-        self.sign_with("other")
-        self.git("tag", "-s", "-m", "t", "v1.0.0")
-        r = self.verify("v1.0.0")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("not signed with the key", r.stderr)
+        self.signed_tag(key="other")
+        r = self.verify()
+        self.assertRejected(r, "not signed with the key")
+
+    def test_missing_or_empty_key_file(self):
+        self.signed_tag()
+        (self.keys / "allowed_signers").write_text("\n")
+        self.git("commit", "-q", "-a", "-m", "empty")
+        r = self.verify()
+        self.assertRejected(r, ".github/allowed_signers", "owner adds it", "missing or empty")
+        self.git("rm", "-q", ".github/allowed_signers")
+        self.git("commit", "-q", "-m", "gone")
+        r = self.verify()
+        self.assertRejected(r, "missing or empty")
+
+    def test_key_file_is_read_from_the_default_branch_only(self):
+        self.signed_tag()
+        self.git("checkout", "-q", "-b", "side")
+        (self.keys / "allowed_signers").write_text("\n")
+        self.git("commit", "-q", "-a", "-m", "side change")
+        self.assertEqual(self.verify(sha=self.commit_of("main")).returncode, 0)
 
     def test_unsigned_tag(self):
         self.git("tag", "-a", "-m", "t", "v1.0.0")
-        r = self.verify("v1.0.0")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("not signed", r.stderr)
+        r = self.verify()
+        self.assertRejected(r, "is not signed.")
 
     def test_lightweight_tag(self):
         self.git("tag", "v1.0.0")
-        r = self.verify("v1.0.0")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("lightweight", r.stderr)
+        r = self.verify()
+        self.assertRejected(r, "lightweight")
 
-    def test_missing_or_empty_key_file(self):
-        self.sign_with("owner")
-        self.git("tag", "-s", "-m", "t", "v1.0.0")
-        (self.keys / "allowed_signers").write_text("\n")
-        r = self.verify("v1.0.0")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn(".github/allowed_signers", r.stderr)
-        self.assertIn("owner adds it", r.stderr)
-        (self.keys / "allowed_signers").unlink()
-        r = self.verify("v1.0.0")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("missing or empty", r.stderr)
+    def test_other_name_inside_the_tag_object(self):
+        self.signed_tag(name="v1.0.0")
+        self.git("update-ref", "refs/tags/v2.0.0", "refs/tags/v1.0.0")
+        self.git("tag", "-d", "v1.0.0")
+        r = self.verify(tag="v2.0.0")
+        self.assertRejected(r, "v1.0.0", "v2.0.0")
+
+    def test_environment_must_be_set(self):
+        self.signed_tag()
+        for kwargs, needle in (({"sha": None}, "GITHUB_SHA"), ({"GITHUB_SHA": ""}, "GITHUB_SHA"),
+                               ({"default_ref": None}, "DEFAULT_REF"), ({"DEFAULT_REF": ""}, "DEFAULT_REF")):
+            with self.subTest(kwargs=kwargs):
+                self.assertRejected(self.verify(**kwargs), needle)
+
+    def test_leaves_no_file_in_the_scratch_directory(self):
+        self.signed_tag()
+        self.verify()
+        self.verify(tag="v9.9.9")
+        self.assertEqual(list((self.tmp / "scratch").iterdir()), [])
 
 
 if __name__ == "__main__":

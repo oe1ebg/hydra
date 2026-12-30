@@ -20,13 +20,44 @@ TARGETS = [
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-gnu",
 ]
+RUNNERS = {
+    "aarch64-apple-darwin": "macos-15",
+    "x86_64-apple-darwin": "macos-15-intel",
+    "aarch64-unknown-linux-gnu": "ubuntu-22.04-arm",
+    "x86_64-unknown-linux-gnu": "ubuntu-22.04",
+}
+# The permissions of each job: exactly these, nothing beyond.
+PERMISSIONS = {
+    "release": {
+        "gate": {"contents": "read"},
+        "build": {"contents": "read"},
+        "attest": {"contents": "read", "id-token": "write", "attestations": "write"},
+        "draft-release": {"contents": "write"},
+    },
+    "formula": {"formula": {"contents": "read"}},
+}
+# A word before a command: the start of a line, or a shell separator.
+_START = r"(?:^|(?<=[\s;&|(`$]))"
+GH_OPTS = r"(?:\s+-\S+(?:\s+[^\s-]\S*)?)*"
+GIT_OPTS = r"(?:\s+(?:-[Cc]\s+\S+|-\S+))*"
+GH_PUBLISH_RE = re.compile(_START + r"gh" + GH_OPTS + r"\s+(?:api\b|release\s+(?:edit|delete)\b)", re.M)
+GIT_WRITE_RE = re.compile(_START + r"(?:\S*/)?git" + GIT_OPTS + r"\s+(?:push|tag)\b", re.M)
 FORBIDDEN = [
-    (r"gh\s+release\s+(edit|delete)", "a step edits or deletes a release"),
     (r"--draft=false", "a step undrafts a release"),
-    (r"\bgit\s+(tag|push)\b", "a step runs `git tag` or `git push`"),
-    (r"\bdist\s+host\b", "a step runs `dist host`, which publishes the release"),
+    (r"(?<![\w.-])dist\s+host\b", "a step runs `dist host`, which publishes the release"),
+    (r"(?<![\w.-])dist\s+generate\b", "a step runs `dist generate`"),
     (r"/dev/(tty|cu)", "a step opens a device"),
 ]
+CI_RE = r"(?:\./)?tools/ci\.sh"
+VERIFY_RE = r'\.github/scripts/verify-release-tag\.sh "\$TAG"(?: \.github/allowed_signers)?'
+PLAN_RE = (r'set -euo pipefail\n'
+           r'dist plan --tag "\$TAG" --output-format=json \| python3 tools/check_dist_plan\.py --tag "\$TAG"')
+PROFILE_RE = r"cargo build --profile dist --locked"
+DEFAULT_REF_RE = r"^\s+DEFAULT_REF:\s*origin/\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}\s*$"
+ASSET_QUERY_RE = re.compile(
+    r'^\s*[A-Za-z_][A-Za-z0-9_]*="\$\(gh release view [^)]*\)"\s*\|\|\s*'
+    r'\{\s*echo "::error::[^"]*";\s*exit 1;?\s*\}\s*$')
+PUSH_CONDITION_RE = r"steps\.check\.outputs\.go == 'true'"
 
 
 def strip_comment(line):
@@ -160,23 +191,201 @@ def check_uses(fname, lines, errors):
             errors.append(f"{fname}: `uses: {ref}` is not pinned to a full 40-character commit SHA")
 
 
-def check_permissions(fname, blocks, jobs, errors):
+def job_fields(lines):
+    """Splits the lines of a job into its keys: {key: (inline value, block lines)}."""
+    fields = {}
+    key = None
+    for line in lines:
+        if not line.strip():
+            continue
+        if indent_of(line) == 4:
+            m = re.match(r"^    ([A-Za-z0-9_-]+):\s*(.*)$", line)
+            key = m.group(1) if m else None
+            if m:
+                fields[key] = (m.group(2).strip(), [])
+        elif key is not None and indent_of(line) > 4:
+            fields[key][1].append(line)
+    return fields
+
+
+def dedent(block):
+    block = [l for l in block if l.strip()]
+    if not block:
+        return ""
+    cut = min(indent_of(l) for l in block)
+    return "\n".join(l[cut:].rstrip() for l in block)
+
+
+def parse_steps(job_lines):
+    """The steps of a job: a dict each with name, if, continue-on-error, uses, run, env, with and raw lines."""
+    steps_block = job_fields(job_lines).get("steps", ("", []))[1]
+    groups = []
+    for line in steps_block:
+        if re.match(r"^      - ", line):
+            groups.append(["        " + line[8:]])
+        elif groups:
+            groups[-1].append(line)
+    steps = []
+    for raw in groups:
+        step = {"name": None, "if": None, "continue-on-error": None, "uses": None, "run": None,
+                "env": [], "with": [], "raw": raw}
+        i = 0
+        while i < len(raw):
+            m = re.match(r"^        ([A-Za-z0-9_-]+):\s*(.*)$", raw[i])
+            i += 1
+            if not m:
+                continue
+            key, val = m.group(1), m.group(2).strip()
+            block = []
+            while i < len(raw) and (not raw[i].strip() or indent_of(raw[i]) > 8):
+                block.append(raw[i])
+                i += 1
+            if key == "run":
+                step["run"] = dedent(block) if val in ("|", "|-", "|+", ">", ">-") else val
+            elif key in ("env", "with"):
+                step[key] = block
+            elif key in ("name", "if", "continue-on-error", "uses"):
+                step[key] = val
+        steps.append(step)
+    return steps
+
+
+def run_texts(jobs):
+    return [(job, s["run"]) for job, lines in jobs.items() for s in parse_steps(lines) if s["run"] is not None]
+
+
+def parse_permissions(inline, block):
+    """Returns ({permission: level}, [scalar values]) of a job's permissions."""
+    perms = {}
+    scalars = []
+    if inline.startswith("{"):
+        perms.update(re.findall(r"[\"']?([\w-]+)[\"']?\s*:\s*[\"']?([\w-]+)[\"']?", inline))
+    elif inline:
+        scalars.append(inline.strip("\"'"))
+    for line in block:
+        m = re.match(r"^\s+[\"']?([\w-]+)[\"']?:\s*[\"']?([\w-]+)[\"']?\s*$", line)
+        if m:
+            perms[m.group(1)] = m.group(2)
+    return perms, scalars
+
+
+def check_permissions(fname, kind, blocks, jobs, errors):
     if "permissions" in blocks:
         errors.append(f"{fname}: permissions at the top level are not allowed")
     for name, lines in jobs.items():
-        for line in lines:
-            m = re.match(r"^\s+[\"']?(contents|id-token|attestations|[a-z-]+)[\"']?:\s*[\"']?write[\"']?\s*$", line)
-            if re.search(r"write-all", line):
-                errors.append(f"{fname}: job {name} has write-all")
-            if not m:
+        fields = job_fields(lines)
+        if "permissions" not in fields:
+            errors.append(f"{fname}: job {name} has no permissions list")
+            continue
+        perms, scalars = parse_permissions(*fields["permissions"])
+        for value in scalars:
+            errors.append(f"{fname}: permissions: {value} in job {name} is not allowed")
+        allowed = PERMISSIONS[kind].get(name, {})
+        for perm, level in perms.items():
+            if allowed.get(perm) != level:
+                errors.append(f"{fname}: {perm}: {level} in job {name} is not allowed (beyond its list {allowed})")
+        for perm, level in allowed.items():
+            if perms.get(perm) != level and not scalars:
+                errors.append(f"{fname}: job {name} lacks {perm}: {level}")
+
+
+def check_runs(fname, kind, jobs, errors):
+    """The rules on the commands of every run step."""
+    push_job_step = None
+    if kind == "formula":
+        push_job_step = push_step(jobs)
+    for job, lines in jobs.items():
+        for step in parse_steps(lines):
+            run = step["run"]
+            if run is None:
                 continue
-            perm = m.group(1)
-            if perm == "contents" and name not in ("draft-release", "upload"):
-                errors.append(f"{fname}: contents: write in job {name}; only draft-release or upload may have it")
-            elif perm in ("id-token", "attestations") and name != "attest":
-                errors.append(f"{fname}: {perm}: write in job {name}; only attest may have it")
-            elif perm not in ("contents", "id-token", "attestations"):
-                errors.append(f"{fname}: {perm}: write in job {name} is not allowed")
+            if GH_PUBLISH_RE.search(run):
+                errors.append(f"{fname}: a step runs `gh api` or edits or deletes a release")
+            for pat, why in FORBIDDEN:
+                if re.search(pat, run):
+                    errors.append(f"{fname}: {why}")
+            if re.search(r"notari[sz]|notarytool", run, re.I):
+                errors.append(f"{fname}: a step notarises")
+            if GIT_WRITE_RE.search(run):
+                if kind == "release" or push_job_step is None or step["raw"] != push_job_step["raw"]:
+                    errors.append(f"{fname}: a step runs `git tag` or `git push` outside the formula push step")
+                elif re.search(_START + r"(?:\S*/)?git" + GIT_OPTS + r"\s+tag\b", run, re.M):
+                    errors.append(f"{fname}: the formula push step runs `git tag`")
+
+
+def push_step(jobs):
+    """The formula step that has the tap token in its env."""
+    for lines in jobs.values():
+        for step in parse_steps(lines):
+            if any("HOMEBREW_TAP_TOKEN" in l for l in step["env"]):
+                return step
+    return None
+
+
+def check_text_rules(fname, text, errors):
+    if re.search(r"macos-14", text):
+        errors.append(f"{fname}: the runner label macos-14 is retired")
+    if re.search(r"windows", text, re.I):
+        errors.append(f"{fname}: a Windows target or runner is not allowed")
+    if re.search(r"notari[sz]|notarytool", text, re.I):
+        errors.append(f"{fname}: a notarisation step is not part of this release")
+
+
+def find_step(fname, steps, pattern, missing, errors):
+    """Finds the step whose whole run command matches. A step with `if:` or `continue-on-error` does not count."""
+    found = [s for s in steps if s["run"] is not None and re.fullmatch(pattern, s["run"].strip())]
+    if not found:
+        errors.append(f"{fname}: {missing}")
+        return None
+    step = found[0]
+    if step["if"] is not None:
+        errors.append(f"{fname}: the gate step `{step['name'] or step['run']}` has `if:`, which can skip it")
+    if step["continue-on-error"] not in (None, "false"):
+        errors.append(f"{fname}: the gate step `{step['name'] or step['run']}` has `continue-on-error`")
+    return step
+
+
+def check_gate(fname, jobs, errors):
+    if "gate" not in jobs:
+        return
+    fields = job_fields(jobs["gate"])
+    if fields.get("continue-on-error", ("false", []))[0] not in ("false",):
+        errors.append(f"{fname}: the gate job has `continue-on-error`")
+    if "if" in fields:
+        errors.append(f"{fname}: the gate job has `if:`, which can skip it")
+    steps = parse_steps(jobs["gate"])
+    find_step(fname, steps, CI_RE, "the gate does not run tools/ci.sh as a command whose result counts", errors)
+    verify = find_step(fname, steps, VERIFY_RE,
+                       "the gate does not verify the tag: the run command must be the call of "
+                       ".github/scripts/verify-release-tag.sh with the tag alone", errors)
+    if verify is not None and not any(re.match(DEFAULT_REF_RE, l) for l in verify["env"]):
+        errors.append(f"{fname}: the gate's tag verification does not set DEFAULT_REF to the fetched default branch")
+    find_step(fname, steps, PLAN_RE, "the gate does not run the dist plan check", errors)
+    find_step(fname, steps, PROFILE_RE, "the gate does not build with the dist profile", errors)
+
+
+def check_checkouts(fname, jobs, errors):
+    for name in ("build", "draft-release"):
+        if name not in jobs:
+            continue
+        checkouts = [s for s in parse_steps(jobs[name]) if (s["uses"] or "").startswith("actions/checkout@")]
+        if not checkouts:
+            errors.append(f"{fname}: job {name} has no checkout step")
+        for step in checkouts:
+            if not any(re.match(r"^\s+ref:\s*\$\{\{\s*github\.sha\s*\}\}\s*$", l) for l in step["with"]):
+                errors.append(f"{fname}: the checkout of job {name} does not use ref: ${{{{ github.sha }}}}")
+
+
+def check_matrix(fname, jobs, errors):
+    text = "\n".join(jobs.get("build", []))
+    found = re.findall(r"\{\s*target:\s*(\S+?),\s*runner:\s*(\S+?)\s*\}", text)
+    if len(found) != 4 or sorted(t for t, _ in found) != sorted(TARGETS):
+        errors.append(f"{fname}: the build matrix must have exactly the targets {TARGETS}, found {[t for t, _ in found]}")
+    for target, runner in found:
+        if target in RUNNERS and runner != RUNNERS[target]:
+            errors.append(f"{fname}: {target} must build on {RUNNERS[target]}, not {runner}")
+    if text.count("target:") != len(found):
+        errors.append(f"{fname}: a matrix entry has a form that the check cannot read")
 
 
 def check_release(fname, text, lines, blocks, jobs, errors):
@@ -187,15 +396,15 @@ def check_release(fname, text, lines, blocks, jobs, errors):
         for name in jobs:
             if name != "gate" and not needs_gate(name, jobs):
                 errors.append(f"{fname}: job {name} does not need the gate job")
-    joined = re.sub(r"\\\n\s*", " ", "\n".join(lines))
-    create = [l for l in joined.splitlines() if re.search(r"gh\s+release\s+create", l)]
+    runs = [(job, run) for job, run in run_texts(jobs)]
+    create = [(job, l) for job, run in runs for l in re.sub(r"\\\n\s*", " ", run).splitlines()
+              if re.search(r"gh\s+release\s+create", l)]
     if not create:
         errors.append(f"{fname}: no `gh release create` step")
-    for l in create:
+    for job, l in create:
         if "--draft" not in l or "--verify-tag" not in l:
             errors.append(f"{fname}: `gh release create` needs --draft and --verify-tag")
-    if "draft-release" in jobs:
-        if not any("gh release create" in l for l in jobs["draft-release"]):
+        if job != "draft-release":
             errors.append(f"{fname}: `gh release create` is not in the draft-release job")
     if "attest" in jobs:
         if not any(re.search(r"uses:\s*actions/attest@", l) for l in jobs["attest"]):
@@ -206,19 +415,12 @@ def check_release(fname, text, lines, blocks, jobs, errors):
         errors.append(f"{fname}: the combined checksum file name SHA256SUMS is missing")
     if not re.search(r"sha256sum -c SHA256SUMS", text):
         errors.append(f"{fname}: SHA256SUMS is not checked with `sha256sum -c`")
-    gate = "\n".join(jobs.get("gate", []))
-    if "tools/ci.sh" not in gate:
-        errors.append(f"{fname}: the gate does not run tools/ci.sh")
-    if "verify-release-tag.sh" not in gate:
-        errors.append(f"{fname}: the gate does not verify the tag signature")
-    if "dist generate" not in gate:
-        errors.append(f"{fname}: the gate does not check the dist configuration")
-    for t in TARGETS:
-        if not re.search(rf"target:\s*{re.escape(t)}\b", text):
-            errors.append(f"{fname}: the build matrix has no target {t}")
-    m = re.search(r"target:\s*aarch64-unknown-linux-gnu,\s*runner:\s*(\S+?)\s*}", text)
-    if not m or not m.group(1).endswith("-arm"):
-        errors.append(f"{fname}: aarch64-unknown-linux-gnu needs a native ARM Linux runner (label ending in -arm)")
+    draft = "\n".join(jobs.get("draft-release", []))
+    if not re.search(r'test "\$\(wc -l < SHA256SUMS\)" -eq 4', draft):
+        errors.append(f"{fname}: the draft-release job does not check that SHA256SUMS has four lines")
+    check_gate(fname, jobs, errors)
+    check_checkouts(fname, jobs, errors)
+    check_matrix(fname, jobs, errors)
     if "HOMEBREW_TAP_TOKEN" in text:
         errors.append(f"{fname}: only the formula workflow may read the tap secret")
 
@@ -228,12 +430,39 @@ def check_formula(fname, text, jobs, errors):
         errors.append(f"{fname}: expected one job, found {sorted(jobs)}")
     if any(job_needs(l) for l in jobs.values()):
         errors.append(f"{fname}: the formula job must not need another job")
-    if "HOMEBREW_TAP_TOKEN" not in text:
-        errors.append(f"{fname}: the tap secret HOMEBREW_TAP_TOKEN is not used")
+    push = push_step(jobs)
+    if push is None:
+        errors.append(f"{fname}: the tap secret HOMEBREW_TAP_TOKEN is not used in the env of a step")
+    else:
+        inside = sum(1 for l in push["raw"] if "HOMEBREW_TAP_TOKEN" in l)
+        total = sum(1 for l in text.splitlines() if "HOMEBREW_TAP_TOKEN" in strip_comment(l))
+        if total != inside:
+            errors.append(f"{fname}: HOMEBREW_TAP_TOKEN is used outside the push step")
+        if not any(re.match(r"^\s+HOMEBREW_TAP_TOKEN:\s*\$\{\{\s*secrets\.HOMEBREW_TAP_TOKEN\s*\}\}\s*$", l)
+                   for l in push["env"]):
+            errors.append(f"{fname}: the push step does not read the tap secret from its env")
+        if push["if"] is None or not re.fullmatch(PUSH_CONDITION_RE, push["if"]):
+            errors.append(f"{fname}: the push step needs the condition `if: steps.check.outputs.go == 'true'`")
     if "hydra.rb" not in text:
         errors.append(f"{fname}: the formula asset is not checked")
-    if not re.search(r"is not a version tag", text):
+    check = []
+    for lines in jobs.values():
+        for s in parse_steps(lines):
+            if re.search(r"\bid:\s*check\b", "\n".join(s["raw"])):
+                check.append(s)
+    run = check[0]["run"] or "" if check else ""
+    if not check:
+        errors.append(f"{fname}: the formula job has no step with the id `check`")
+    if not re.search(r"is not a version tag", run):
         errors.append(f"{fname}: no stop with a reason for a tag that is not a version tag")
+    if not re.search(r"grep -qx 'hydra\.rb'", run):
+        errors.append(f"{fname}: the check step does not look for the hydra.rb asset")
+    for l in run.splitlines():
+        if "gh release view" in l and not ASSET_QUERY_RE.match(l):
+            errors.append(f"{fname}: a failed query of the release assets must end the step with an error: "
+                          "`name=\"$(gh release view ...)\" || { echo \"::error::...\"; exit 1; }`")
+    if "gh release view" not in run:
+        errors.append(f"{fname}: the check step does not query the release assets")
     if not re.search(r"::error::.*HOMEBREW_TAP_TOKEN.*owner creates", text):
         errors.append(f"{fname}: the missing-secret message must name the secret and say that the owner creates it")
 
@@ -249,14 +478,28 @@ def check_workflow_file(path, kind, errors):
         return
     check_triggers(fname, blocks, errors, "tags" if kind == "release" else "release")
     check_uses(fname, lines, errors)
-    check_permissions(fname, blocks, jobs, errors)
-    for pat, why in FORBIDDEN:
-        if re.search(pat, "\n".join(lines)):
-            errors.append(f"{fname}: {why}")
+    check_permissions(fname, kind, blocks, jobs, errors)
+    check_text_rules(fname, text, errors)
+    check_runs(fname, kind, jobs, errors)
     if kind == "release":
         check_release(fname, text, lines, blocks, jobs, errors)
     else:
         check_formula(fname, text, jobs, errors)
+
+
+def check_cargo_profile(root, errors):
+    path = root / "Cargo.toml"
+    if not path.is_file():
+        errors.append("Cargo.toml is missing")
+        return
+    m = re.search(r"^\[profile\.dist\]\s*\n(.*?)(?=^\[|\Z)", path.read_text(), re.M | re.S)
+    if not m:
+        errors.append("Cargo.toml: the [profile.dist] section is missing")
+        return
+    if not re.search(r'^inherits\s*=\s*"release"\s*$', m.group(1), re.M):
+        errors.append('Cargo.toml: [profile.dist] must have inherits = "release"')
+    if not re.search(r'^lto\s*=\s*"thin"\s*$', m.group(1), re.M):
+        errors.append('Cargo.toml: [profile.dist] must have lto = "thin"')
 
 
 def check_dist_config(root, errors):
@@ -311,6 +554,7 @@ def main(argv=None):
     root = Path(args.root)
     errors = []
     version = check_dist_config(root, errors)
+    check_cargo_profile(root, errors)
     folder = find_workflows(root, args.workflows)
     release = folder / "release.yml"
     formula = folder / "formula.yml"

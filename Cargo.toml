@@ -18,3 +18,8 @@ rigpack-proto = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# The profile of the release build: dist builds the archives with it, and the release gate builds once with it.
+[profile.dist]
+inherits = "release"
+lto = "thin"

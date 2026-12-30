@@ -28,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: ${{ github.sha }}
           # The gate has read-only access and no later step publishes: it keeps the credentials for the fetch below.
           persist-credentials: true
           fetch-depth: 0
@@ -35,28 +36,23 @@ jobs:
         run: |
           # The checkout can leave a lightweight copy of the tag. Fetch the real tag object.
           git fetch --force --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}" "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
-      - name: Verify the tag signature
+      - name: Verify the tag
         env:
-          KEY_REF: origin/${{ github.event.repository.default_branch }}
+          DEFAULT_REF: origin/${{ github.event.repository.default_branch }}
         run: .github/scripts/verify-release-tag.sh "$TAG"
-      - name: Install dist
-        run: |
-          curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v${DIST_VERSION}/cargo-dist-installer.sh" | sh
-      - name: Check the tag against the workspace version
-        run: dist plan --tag "$TAG"
-      - name: Check the dist configuration
-        run: |
-          dist generate
-          changed="$(git status --porcelain)"
-          if [ -n "$changed" ]; then
-            echo "::error::The dist configuration is out of date. Run 'dist generate' and commit these files:"
-            echo "$changed"
-            exit 1
-          fi
       - name: Install the tools of tools/ci.sh
         run: |
           rustup toolchain install
           cargo install just --locked --version 1.60.0
+      - name: Install dist
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v${DIST_VERSION}/cargo-dist-installer.sh" | sh
+      - name: Check the dist plan
+        run: |
+          set -euo pipefail
+          dist plan --tag "$TAG" --output-format=json | python3 tools/check_dist_plan.py --tag "$TAG"
+      - name: Build with the dist profile
+        run: cargo build --profile dist --locked
       - name: Run tools/ci.sh
         run: tools/ci.sh
 
@@ -70,7 +66,7 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { target: aarch64-apple-darwin, runner: macos-14 }
+          - { target: aarch64-apple-darwin, runner: macos-15 }
           - { target: x86_64-apple-darwin, runner: macos-15-intel }
           # A native ARM Linux runner. Fallback: docs/RELEASING.md.
           - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm }
@@ -81,6 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Install dist
         run: |
@@ -143,6 +140,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Install dist
         run: |

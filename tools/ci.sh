@@ -44,9 +44,10 @@ step "release workflow"
 python3 -B tools/check_release_workflow.py
 python3 -B tools/test_check_release_workflow.py
 
-step "dist configuration"
-# The release gate installs dist at the pinned version and always runs this check.
-if command -v dist >/dev/null; then dist generate --check
+step "dist plan"
+# The plan must have exactly the four archives hydra-<target>.tar.xz and the installer hydra.rb. The release gate
+# installs dist at the pinned version and runs the same check with the tag. No step regenerates the CI files.
+if command -v dist >/dev/null; then dist plan --output-format=json | python3 -B tools/check_dist_plan.py
 else echo "   (skipped: dist not installed)"; fi
 
 step "rust"

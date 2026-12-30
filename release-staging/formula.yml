@@ -25,9 +25,12 @@ jobs:
           if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+'; then
             echo "No formula push: the tag $TAG is not a version tag." | tee -a "$GITHUB_STEP_SUMMARY"
             go=false
-          elif ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx 'hydra.rb'; then
-            echo "No formula push: the release $TAG has no hydra.rb asset." | tee -a "$GITHUB_STEP_SUMMARY"
-            go=false
+          else
+            assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')" || { echo "::error::The query of the release assets of $TAG failed."; exit 1; }
+            if ! printf '%s\n' "$assets" | grep -qx 'hydra.rb'; then
+              echo "No formula push: the release $TAG has no hydra.rb asset." | tee -a "$GITHUB_STEP_SUMMARY"
+              go=false
+            fi
           fi
           echo "go=$go" >> "$GITHUB_OUTPUT"
       - name: Push the formula to the tap
