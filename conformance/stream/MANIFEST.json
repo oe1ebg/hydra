@@ -16,6 +16,8 @@
 {"file": "image_a_stdlib.stream", "sha256": "a33acf0d0c5a47fea95f0ce9d57eba8098ec75a52d26a25b30bc85c63e401e43", "description": "standard library, with an end marker (fixed input)"},
 {"file": "image_listed.image", "sha256": "57e648183bf9981c49bc7a9588174a123214978eb2312ea352f5f5b08dc3daa9", "description": "the image of image_listed.stream"},
 {"file": "image_listed.stream", "sha256": "c2d63d69888ae9212c6e6b31f5c7dfc7cc4be3ee4a2202df7bccd57e0b112af3", "description": "listed model of 28 bytes, no zero byte"},
+{"file": "image_listed_2.image", "sha256": "767bd9391b37c9eda668739d0259ea6de338624be32d2eb93dae99a123bad55c", "description": "the image of image_listed_2.stream"},
+{"file": "image_listed_2.stream", "sha256": "0e4c5580aa19e75e7d67de92891038ef5274faab97075793aedc67846cf37f87", "description": "second listed model of 28 bytes, no zero byte"},
 {"file": "image_planted.image", "sha256": "f15e52b14ca1a362f5f36ba2f1af2f0631703254582a9c8f2a956ceb6375814c", "description": "the image of image_planted.stream"},
 {"file": "image_planted.stream", "sha256": "10639d75bcc8bb2e5a79e511f84d9949c8f898400321e646bf929029cb8a5f29", "description": "image_a with a planted serial number and a planted key"},
 {"file": "image_table.image", "sha256": "116c0ae3f32bba576625af43e6fc5dc4478e970bb664d2efcb7b7b3f352ace4e", "description": "the image of image_table.stream"},

@@ -16,7 +16,8 @@ Licence: MIT, see `LICENSE`.
 
 `hydra radio-info` shows the connected radio in five lines: the radio, the model text, the series, the firmware and
 the status. It sends six read-only identity frames through the kit's gate, enters no read mode and writes nothing.
-The firmware is "not known". One model is "tested with hydra", and every other model is "not tested with hydra yet".
+The firmware is "not known". Two models are "tested with hydra": the HP785 (`HP785-000G0000-MB00DC-Uv-0-G`, tested on macOS) and the HM785
+(`HM785-000G000D-0B00DC-Uv-H-K`, tested on Linux). Every other model is "not tested with hydra yet".
 No model has a write allowance. Connect one radio, then run:
 
 ```sh
@@ -32,14 +33,16 @@ firmware: not known
 status: tested with hydra
 ```
 
-After a failed run or Ctrl-C, disconnect the radio or switch it off and on before the next run. An old answer can stay
-in the radio and make the next runs fail too. The program sends no frame that ends the connection, so it leaves the
-radio connected after every run, also after a good one.
+After a failed run or Ctrl-C of `radio-info`, disconnect the radio or switch it off and on before the next run. An old
+answer can stay in the radio and make the next runs fail too. The program sends no frame that ends the connection, so it
+leaves the radio connected after every run, also after a good one.
 
 `hydra radio-read OUT` reads the codeplug of a connected radio of the series HP7/HM7 and saves it to the new file OUT.
 It never overwrites a file. A model that is tested with hydra needs no flag. A model that is not tested with hydra yet
 is read only with `--allow-untested-model`. The packed stream is kept only with `--keep-packed`. The files can hold
-passwords, keys and the serial number: keep them private. Ctrl-C waits for the radio, then stops the read. The command
+passwords, keys and the serial number: keep them private. Ctrl-C waits for the radio, then stops the read. After Ctrl-C,
+follow the message of the program: either "The radio can be used normally." or "Switch the radio off and on before you
+use it again." The command
 sends the ten read-only frames of the read allowlist and writes nothing to the radio. It needs the owner's go in each
 session with a real radio.
 

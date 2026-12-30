@@ -375,24 +375,35 @@ fn the_status_comes_from_the_models_list_by_an_exact_compare() {
 
 // REQ-8
 #[test]
-fn the_pack_lists_one_model_as_verified_and_every_other_is_unknown() {
-    const LISTED: &str = "HP785-000G0000-MB00DC-Uv-0-G";
-    assert_eq!(model_status(LISTED), ModelStatus::Verified);
-    assert_eq!(model_status(LISTED).name(), "verified");
+fn the_pack_lists_two_models_as_verified_and_every_other_is_unknown() {
+    const LISTED: [&str; 2] = [
+        "HP785-000G0000-MB00DC-Uv-0-G",
+        "HM785-000G000D-0B00DC-Uv-H-K",
+    ];
+    let declared =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/spec/version.json")).unwrap();
+    assert_eq!(declared.matches("\"code\"").count(), 2);
+    assert_eq!(declared.matches("\"verified\": true").count(), 2);
+    assert!(declared.find(LISTED[0]).unwrap() < declared.find(LISTED[1]).unwrap());
+    for listed in LISTED {
+        assert_eq!(model_status(listed), ModelStatus::Verified);
+        assert_eq!(model_status(listed).name(), "verified");
+    }
     let mut others: Vec<String> = FAMILY_PATTERNS
         .iter()
         .map(|p| p.prefix.to_string())
         .collect();
-    others.extend([
-        "SYN-1".to_string(),
-        support::MODEL.to_string(),
-        LISTED.replace("HP785", "HP786"),
-        LISTED[..LISTED.len() - 1].to_string(),
-        format!("{LISTED}X"),
-        format!("{LISTED} "),
-        LISTED.to_lowercase(),
-        LISTED.to_uppercase().replace("UV", "uV"),
-    ]);
+    others.extend(["SYN-1".to_string(), support::MODEL.to_string()]);
+    for listed in LISTED {
+        others.extend([
+            listed.replace("785", "786"),
+            listed[..listed.len() - 1].to_string(),
+            format!("{listed}X"),
+            format!("{listed} "),
+            listed.to_lowercase(),
+            listed.to_uppercase().replace("UV", "uV"),
+        ]);
+    }
     for model in others {
         assert_eq!(model_status(&model), ModelStatus::Unknown, "{model}");
     }

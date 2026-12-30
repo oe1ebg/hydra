@@ -26,13 +26,21 @@ each of two models, "analysis" is analysis of the vendor software or the radio w
 How a radio ends its packed stream: radio, both. The stream has no end marker and no unused byte, and the final code
 value is 0.
 
-Results of the owner's session on 2026-12-29 (source kind: radio, one radio, macOS; the limit applies to each item):
+Results of the owner's sessions on 2026-12-29 (source kind: radio; the limit applies to each item). Session 1: one
+radio of the first listed model (HP785), macOS. Session 2: one radio of the second listed model (HM785), Linux x86_64,
+Debian 13.
 
-- A second open without a USB reset is good after another session and between identify and read in one command.
-- The read is good without the two requests that H4.1 leaves out, 0x0A66 and 0x0201 with index 18.
-- Two reads of an unchanged radio give the same image. A full read takes about 4 seconds.
-- Ctrl-C during the read: the leave frame was answered, no file stayed and the radio worked without a restart.
-- No offset 9 warning appeared.
+- A second open without a USB reset is good after another session and between identify and read in one command (HP785
+  on macOS; in session 2, the second open inside `radio-read` is good, HM785 on Linux).
+- The read is good without the two requests that H4.1 leaves out, 0x0A66 and 0x0201 with index 18 (HP785 on macOS).
+- Two reads of an unchanged radio give the same image. A full read takes about 4 seconds (HP785 on macOS).
+- Session 2 (HM785 on Linux): `radio-info` is good. Two `radio-read` runs are good, about 5.3 seconds each. The image
+  has 4475127 bytes, and the two images are identical. Three runs one after another work without a restart of the
+  radio. The content agrees with the radio, and the radio works normally after the reads.
+- Ctrl-C during the read: the leave frame was answered, no file stayed and the radio worked without a restart (HP785
+  on macOS only). Ctrl-C on the second model is not tested.
+- No offset 9 warning appeared (HP785 on macOS, HM785 on Linux).
+- Access without rights to the USB device is not tested on Linux.
 
 ## Requirements
 
@@ -48,10 +56,10 @@ Tests: `the_status_and_the_family_decide_before_the_read`, `only_first_family_te
 ### Requirement: H6.2 Untested model
 A model with the status unverified or unknown SHALL be read only with the flag `--allow-untested-model`. The pack's public read function SHALL enforce this. A model with the status verified SHALL be read without the flag. The flag SHALL NOT be stored and SHALL have no effect on a family that is not known.
 
-Tests: `the_status_and_the_family_decide_before_the_read`, `the_verified_model_is_read_without_the_flag_and_a_changed_text_is_not`
+Tests: `the_status_and_the_family_decide_before_the_read`, `the_verified_models_are_read_without_the_flag_and_a_changed_text_is_not`
 
 #### Scenario: Verified model
-- **WHEN** the model is the verified model of the pack's declaration and the flag is not given
+- **WHEN** the model is a verified model of the pack's declaration and the flag is not given
 - **THEN** the read completes, gives the image, and the identity has the status verified
 
 #### Scenario: Without the flag

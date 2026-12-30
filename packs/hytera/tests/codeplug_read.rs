@@ -22,6 +22,7 @@ const FIRST: u16 = 0x0A11;
 const SECOND: u16 = 0x0A12;
 const MODEL_A: &str = "HP785-SYN-A";
 const MODEL_LISTED: &str = "HP785-000G0000-MB00DC-Uv-0-G";
+const MODEL_LISTED_2: &str = "HM785-000G000D-0B00DC-Uv-H-K";
 
 struct NoWait;
 
@@ -54,6 +55,7 @@ fn every_synthetic_stream_unpacks_to_its_image() {
         "image_a_marker",
         "image_a_stdlib",
         "image_listed",
+        "image_listed_2",
         "cover_ops",
         "cover_marker",
         "cover_far",
@@ -284,8 +286,8 @@ fn a_good_read_sends_the_frames_in_order_and_gives_the_image() {
 fn the_status_and_the_family_decide_before_the_read() {
     let dir = scratch("refuse");
     // not listed, no flag: refused after the identify, naming the model, the status and the flag
-    let rig = good_rig();
-    let e = rig.run(false, &dir, None).unwrap_err();
+    let unlisted = good_rig();
+    let e = unlisted.run(false, &dir, None).unwrap_err();
     assert!(matches!(e, ReadError::Untested { .. }));
     let text = e.to_string();
     assert!(
@@ -293,31 +295,46 @@ fn the_status_and_the_family_decide_before_the_read() {
             && text.contains("unknown")
             && text.contains("--allow-untested-model")
     );
-    assert_eq!(rig.opcodes().len(), 6);
-    assert_eq!(rig.fake.opened().len(), 1);
+    assert_eq!(unlisted.opcodes().len(), 6);
+    assert_eq!(unlisted.fake.opened().len(), 1);
     // the verified model of the list: read without the flag, and the identity says verified
     let done = rig_for_listed().run(false, &dir, None).unwrap();
     assert_eq!(done.image, file("image_listed.image"));
     assert_eq!(done.identity.model, MODEL_LISTED);
     assert_eq!(done.identity.model_status.name(), "verified");
-    // a first-family text that differs in one character is unknown: refused without the flag (one open, no enter
-    // frame), and read with it
-    let other = MODEL_LISTED.replace("-G", "-H");
-    let changed = || rig_listed_stream(&other);
-    let refused = changed();
-    let e = refused.run(false, &dir, None).unwrap_err();
-    assert!(matches!(e, ReadError::Untested { .. }), "{e}");
-    let text = e.to_string();
-    assert!(
-        text.contains(&other)
-            && text.contains("unknown")
-            && text.contains("--allow-untested-model")
-    );
-    assert_eq!(refused.count(0x01C5), 0);
-    assert_eq!(refused.fake.opened().len(), 1);
-    // with the flag the status gate lets it pass: the read goes on and stops at the model text of the (listed) stream
-    let e = changed().run(true, &dir, None).unwrap_err();
-    assert!(matches!(e, ReadError::Read(_)), "{e}");
+    // the second verified model, with its own stream
+    let done = rig(
+        FakeRadio::with_stream(MODEL_LISTED_2, file("image_listed_2.stream")),
+        FIRST,
+    )
+    .run(false, &dir, None)
+    .unwrap();
+    assert_eq!(done.image, file("image_listed_2.image"));
+    assert_eq!(done.identity.model, MODEL_LISTED_2);
+    assert_eq!(done.identity.model_status.name(), "verified");
+    // a first-family text that differs in one character from a listed text is unknown: refused without the flag (one
+    // open, no enter frame), and read with it
+    for (listed, stream_name) in [
+        (MODEL_LISTED, "image_listed.stream"),
+        (MODEL_LISTED_2, "image_listed_2.stream"),
+    ] {
+        let other = format!("{}X", &listed[..listed.len() - 1]);
+        let changed = || rig(FakeRadio::with_stream(&other, file(stream_name)), FIRST);
+        let refused = changed();
+        let e = refused.run(false, &dir, None).unwrap_err();
+        assert!(matches!(e, ReadError::Untested { .. }), "{e}");
+        let text = e.to_string();
+        assert!(
+            text.contains(&other)
+                && text.contains("unknown")
+                && text.contains("--allow-untested-model")
+        );
+        assert_eq!(refused.count(0x01C5), 0);
+        assert_eq!(refused.fake.opened().len(), 1);
+        // with the flag the status gate lets it pass: the read goes on and stops at the model text of the stream
+        let e = changed().run(true, &dir, None).unwrap_err();
+        assert!(matches!(e, ReadError::Read(_)), "{e}");
+    }
     // a family that is not known: refused also with the flag, no enter frame and no second open
     for model in ["XYZ-100", "HP78-1", ""] {
         let rig = rig_model_only(model);
@@ -335,13 +352,6 @@ fn the_status_and_the_family_decide_before_the_read() {
 fn rig_for_listed() -> Rig {
     rig(
         FakeRadio::with_stream(MODEL_LISTED, file("image_listed.stream")),
-        FIRST,
-    )
-}
-
-fn rig_listed_stream(model: &str) -> Rig {
-    rig(
-        FakeRadio::with_stream(model, file("image_listed.stream")),
         FIRST,
     )
 }

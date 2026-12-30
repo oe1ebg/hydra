@@ -363,10 +363,14 @@ Tests of this scenario: `the_errors_of_a_user_have_a_message_and_a_detail`, `a_r
 - **THEN** the messages are `The model <model text> is not tested with hydra yet. To read it anyway, repeat the command with --allow-untested-model.` (code model-untested, exit 4), `hydra cannot read this radio: its series is not known. hydra reads only radios of the series HP7/HM7. Nothing was read.` with the detail `the series of the model text <model text> is not known` (code family-not-first, exit 4), and `The file <OUT> exists already. hydra never overwrites a file. Give the name of a new file.` (code out-exists, exit 1, no device opened)
 
 ### Requirement: H13.25 README
-The README SHALL show the new output of `radio-info` and `radio-read` and one error with a detail line, and SHALL NOT use the phrases of H13.22 for user output.
+The README SHALL show the new output of `radio-info` and `radio-read` and one error with a detail line, and SHALL NOT use the phrases of H13.22 for user output. It SHALL name the two verified models with the system of each test: the HP785 on macOS and the HM785 on Linux. After Ctrl-C in `radio-read`, it SHALL tell the user to follow the message of the program. The advice to disconnect the radio or switch it off and on after a failed run or Ctrl-C SHALL be for `radio-info`.
 
 Tests: no test
 
 #### Scenario: Examples
 - **WHEN** the README is read
 - **THEN** it shows the lines radio, model text, series, status, size and saved to, and one error with a detail line
+
+#### Scenario: Models and Ctrl-C
+- **WHEN** the README is read
+- **THEN** it names both verified models with macOS for the first and Linux for the second, and it gives the advice after Ctrl-C by command
