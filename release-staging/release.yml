@@ -28,7 +28,8 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          persist-credentials: false
+          # The gate has read-only access and no later step publishes: it keeps the credentials for the fetch below.
+          persist-credentials: true
           fetch-depth: 0
       - name: Fetch the tag object and the default branch
         run: |
