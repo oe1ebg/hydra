@@ -40,6 +40,15 @@ step "conformance files (packed streams)"
 python3 -B conformance/stream/generate.py "$scratch/stream"
 diff -r -x generate.py -x __pycache__ "$scratch/stream" conformance/stream
 
+step "release workflow"
+python3 -B tools/check_release_workflow.py
+python3 -B tools/test_check_release_workflow.py
+
+step "dist configuration"
+# The release gate installs dist at the pinned version and always runs this check.
+if command -v dist >/dev/null; then dist generate --check
+else echo "   (skipped: dist not installed)"; fi
+
 step "rust"
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings

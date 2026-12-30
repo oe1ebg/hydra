@@ -5,6 +5,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+repository = "https://github.com/oe1ebg/hydra"
+homepage = "https://github.com/oe1ebg/hydra"
+
+[package.metadata.dist]
+# The workspace has publish = false, which makes dist skip the package: switch it on here.
+dist = true
 
 [lib]
 name = "hydra_cli"
