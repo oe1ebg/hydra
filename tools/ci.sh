@@ -40,6 +40,16 @@ step "conformance files (packed streams)"
 python3 -B conformance/stream/generate.py "$scratch/stream"
 diff -r -x generate.py -x __pycache__ "$scratch/stream" conformance/stream
 
+step "release workflow"
+python3 -B tools/check_release_workflow.py
+python3 -B tools/test_check_release_workflow.py
+
+step "dist plan"
+# The plan must have exactly the four archives hydra-<target>.tar.xz and the installer hydra.rb. The release gate
+# installs dist at the pinned version and runs the same check with the tag. No step regenerates the CI files.
+if command -v dist >/dev/null; then dist plan --output-format=json | python3 -B tools/check_dist_plan.py
+else echo "   (skipped: dist not installed)"; fi
+
 step "rust"
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings

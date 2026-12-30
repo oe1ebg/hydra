@@ -1,0 +1,59 @@
+# Pushes the Homebrew formula to the tap after the owner publishes a release. No other job reads the tap secret.
+# It never runs on a tag push. See docs/RELEASING.md.
+
+name: Formula
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  formula:
+    name: formula
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the tag and the formula asset
+        id: check
+        run: |
+          go=true
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "No formula push: the tag $TAG is not a version tag." | tee -a "$GITHUB_STEP_SUMMARY"
+            go=false
+          else
+            assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')" || { echo "::error::The query of the release assets of $TAG failed."; exit 1; }
+            if ! printf '%s\n' "$assets" | grep -qx 'hydra.rb'; then
+              echo "No formula push: the release $TAG has no hydra.rb asset." | tee -a "$GITHUB_STEP_SUMMARY"
+              go=false
+            fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+      - name: Push the formula to the tap
+        if: steps.check.outputs.go == 'true'
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::error::The secret HOMEBREW_TAP_TOKEN is missing. The owner creates it in the settings of this repository (see docs/RELEASING.md)."
+            exit 1
+          fi
+          if [ -z "$TAP_REPO" ]; then
+            echo "::error::The variable HOMEBREW_TAP_REPO is missing (see docs/RELEASING.md)."
+            exit 1
+          fi
+          gh release download "$TAG" --pattern hydra.rb --dir formula
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP_REPO}.git" tap
+          mkdir -p tap/Formula
+          cp formula/hydra.rb tap/Formula/hydra.rb
+          git -C tap config user.name "hydra release"
+          mail_host="users.noreply.github.com"
+          git -C tap config user.email "${GITHUB_ACTOR_ID}+release@${mail_host}"
+          git -C tap add Formula/hydra.rb
+          git -C tap commit -m "hydra ${TAG}"
+          git -C tap push

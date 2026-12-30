@@ -1,0 +1,169 @@
+# The release workflow. It builds on a signed version tag and ends with a DRAFT release; the owner publishes.
+# This file is hand-edited and listed in `allow-dirty` of dist-workspace.toml: dist does not rewrite it.
+# `dist host` is not used, because it publishes the release. The workflow never creates or moves a tag.
+# `tools/check_release_workflow.py` checks the structure of this file. See docs/RELEASING.md.
+
+name: Release
+
+# No permissions at the top level: each job asks for its own.
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
+
+env:
+  DIST_VERSION: "0.34.0"
+
+jobs:
+  # The gate runs before any build. A failure here stops every later job.
+  gate:
+    name: gate
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.ref_name }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          # The gate has read-only access and no later step publishes: it keeps the credentials for the fetch below.
+          persist-credentials: true
+          fetch-depth: 0
+      - name: Fetch the tag object and the default branch
+        run: |
+          # The checkout can leave a lightweight copy of the tag. Fetch the real tag object.
+          git fetch --force --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}" "+refs/heads/${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}"
+      - name: Verify the tag
+        env:
+          DEFAULT_REF: origin/${{ github.event.repository.default_branch }}
+        run: .github/scripts/verify-release-tag.sh "$TAG"
+      - name: Install the tools of tools/ci.sh
+        run: |
+          rustup toolchain install
+          cargo install just --locked --version 1.60.0
+      - name: Install dist
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v${DIST_VERSION}/cargo-dist-installer.sh" | sh
+      - name: Check the dist plan
+        run: |
+          set -euo pipefail
+          dist plan --tag "$TAG" --output-format=json | python3 tools/check_dist_plan.py --tag "$TAG"
+      - name: Build with the dist profile
+        run: cargo build --profile dist --locked
+      - name: Run tools/ci.sh
+        run: tools/ci.sh
+
+  build:
+    name: build (${{ matrix.target }})
+    needs: [gate]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          # A native ARM Linux runner. Fallback: docs/RELEASING.md.
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm }
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
+    env:
+      TAG: ${{ github.ref_name }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install dist
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v${DIST_VERSION}/cargo-dist-installer.sh" | sh
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+      - name: Build the archive
+        run: |
+          dist build --tag "$TAG" --artifacts=local --target "$TARGET" --output-format=json > dist-manifest.json
+          cp dist-manifest.json "target/distrib/${TARGET}-dist-manifest.json"
+          ls -l target/distrib
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: build-${{ matrix.target }}
+          path: |
+            target/distrib/hydra-${{ matrix.target }}.tar.xz
+            target/distrib/hydra-${{ matrix.target }}.tar.xz.sha256
+            target/distrib/${{ matrix.target }}-dist-manifest.json
+          if-no-files-found: error
+
+  # Build provenance of the four archives. The draft release does not depend on this job.
+  attest:
+    name: attest
+    needs: [gate, build]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      REPO_PRIVATE: ${{ github.event.repository.private }}
+    steps:
+      - name: Fetch the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: build-*
+          path: target/distrib/
+          merge-multiple: true
+      - name: Note the skipped attestation
+        if: ${{ github.event.repository.private }}
+        run: |
+          echo "Attestation skipped: the repository is private and GitHub build-provenance attestations are not available for it. The draft release has all assets." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Attest the archives
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: target/distrib/hydra-*.tar.xz
+
+  # Makes the draft release with the four archives, the Homebrew formula and SHA256SUMS. It stays a draft.
+  draft-release:
+    name: draft-release
+    needs: [gate, build]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install dist
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v${DIST_VERSION}/cargo-dist-installer.sh" | sh
+      - name: Fetch the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: build-*
+          path: target/distrib/
+          merge-multiple: true
+      - name: Build the Homebrew formula
+        run: dist build --tag "$TAG" --artifacts=global --output-format=json > dist-manifest.json
+      - name: Collect the release files and write SHA256SUMS
+        run: |
+          mkdir release
+          cp target/distrib/hydra-*.tar.xz target/distrib/hydra.rb release/
+          cd release
+          sha256sum hydra-*.tar.xz > SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 4
+          sha256sum -c SHA256SUMS
+          ls -l
+      - name: Create the draft release
+        run: |
+          prerelease=""
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" --draft --verify-tag $prerelease --title "$TAG" --notes "Draft. The owner checks the files, then publishes." release/*

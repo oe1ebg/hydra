@@ -12,6 +12,33 @@ The specifications are in `openspec/`, managed with [OpenSpec](https://github.co
 
 Licence: MIT, see `LICENSE`.
 
+## Install
+
+There is no release yet. After the first release, install the `hydra` program in one of these ways. The builds are for
+macOS and Linux, on ARM (aarch64) and on Intel (x86_64).
+
+Homebrew:
+
+```sh
+brew install <tap>/hydra
+```
+
+Archive: download the archive for your system and `SHA256SUMS` from the release page, then check the archive. The
+check fails for an archive that you did not download: add `--ignore-missing` to check only the files that you have.
+
+```sh
+sha256sum -c SHA256SUMS                    # on macOS: shasum -a 256 -c SHA256SUMS
+tar -xf hydra-aarch64-apple-darwin.tar.xz  # the name depends on your system
+```
+
+The program is not notarised. After a download with a browser, macOS blocks it. Remove the quarantine flag once:
+
+```sh
+xattr -d com.apple.quarantine ./hydra
+```
+
+The release steps of the owner are in `docs/RELEASING.md`.
+
 ## Usage
 
 `hydra radio-info` shows the connected radio in five lines: the radio, the model text, the series, the firmware and
