@@ -263,6 +263,10 @@ def parse_steps(job_lines):
 def step_form_problems(job_lines):
     """Lists the step and run forms of a job that parse_steps does not read."""
     problems = []
+    for line in job_lines:
+        if line.strip() and indent_of(line) == 4 and not line.lstrip().startswith("#") \
+                and not re.match(r"^    [A-Za-z0-9_-]+:(\s.*)?$", line):
+            problems.append(f"the job line `{line.strip()[:50]}` is not in the form `key: value`")
     steps_val, block = job_fields(job_lines).get("steps", ("", []))
     if steps_val:
         problems.append("`steps:` is not a block list")
@@ -474,6 +478,8 @@ def check_draft_and_formula_build(fname, jobs, errors):
     for job, job_lines in jobs.items():
         skip = False
         for line in job_lines:
+            if line.strip() and indent_of(line) <= 4:
+                skip = False
             if indent_of(line) == 6 and line.lstrip().startswith("- "):
                 skip = job == "draft-release" and line.strip() == "- name: Create the draft release"
             if not skip and TOKEN_RE.search(line):
