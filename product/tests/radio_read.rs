@@ -398,36 +398,48 @@ fn an_untested_model_without_the_flag_is_refused_with_the_kit_style_error() {
 
 // REQ-3
 #[test]
-fn the_verified_model_is_read_without_the_flag_and_a_changed_text_is_not() {
+fn the_verified_models_are_read_without_the_flag_and_a_changed_text_is_not() {
     let _serial = serial();
     let dir = scratch("verified");
     let out = dir.join("image.out");
-    const LISTED: &str = "HP785-000G0000-MB00DC-Uv-0-G";
-    let rig = rig(
-        FakeRadio::with_stream(LISTED, stream("image_listed.stream")),
-        0x0A11,
-    );
-    let r = rig.go(&["radio-read", out.to_str().unwrap()], None, None);
-    assert_eq!(r.code, 0, "{}", r.err);
-    assert_eq!(std::fs::read(&out).unwrap(), {
-        std::fs::read(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/stream/image_listed.image"),
-        )
-        .unwrap()
-    });
-    let _ = std::fs::remove_file(&out);
-    let other = LISTED.replace("-G", "-H");
-    let rig = rig_with(&other);
-    let r = rig.go(&["radio-read", out.to_str().unwrap()], None, None);
-    assert_eq!(r.code, 4);
-    assert!(r.err.contains("--allow-untested-model") && r.err.contains(&other));
-    assert!(!out.exists());
+    let listed = [
+        ("HP785-000G0000-MB00DC-Uv-0-G", "image_listed"),
+        ("HM785-000G000D-0B00DC-Uv-H-K", "image_listed_2"),
+    ];
+    for (model, name) in listed {
+        let rig = rig(
+            FakeRadio::with_stream(model, stream(&format!("{name}.stream"))),
+            0x0A11,
+        );
+        let r = rig.go(&["radio-read", out.to_str().unwrap()], None, None);
+        assert_eq!(r.code, 0, "{model}: {}", r.err);
+        assert_eq!(
+            std::fs::read(&out).unwrap(),
+            std::fs::read(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join(format!("../conformance/stream/{name}.image")),
+            )
+            .unwrap()
+        );
+        let _ = std::fs::remove_file(&out);
+        // the same text changed in its last character: refused without the flag, before the enter frame
+        let other = format!("{}X", &model[..model.len() - 1]);
+        let rig = rig_with_stream(&other, name);
+        let r = rig.go(&["radio-read", out.to_str().unwrap()], None, None);
+        assert_eq!(r.code, 4, "{other}");
+        assert!(r.err.contains("--allow-untested-model") && r.err.contains(&other));
+        assert!(!out.exists());
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 
 fn rig_with(model: &str) -> Rig {
+    rig_with_stream(model, "image_listed")
+}
+
+fn rig_with_stream(model: &str, name: &str) -> Rig {
     rig(
-        FakeRadio::with_stream(model, stream("image_listed.stream")),
+        FakeRadio::with_stream(model, stream(&format!("{name}.stream"))),
         0x0A11,
     )
 }

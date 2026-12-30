@@ -131,6 +131,7 @@ STDLIB_FIXED = {
 }
 
 LISTED_MODEL = b'HP785-000G0000-MB00DC-Uv-0-G'   # 28 bytes: no zero byte in the model string
+LISTED_MODEL_2 = b'HM785-000G000D-0B00DC-Uv-H-K'   # 28 bytes: the second listed model
 UNLISTED_MODEL = b'HP785-SYN-A'
 PLANT_SERIAL = b'PLANTED-SERIAL-0042'
 PLANT_KEY = bytes.fromhex('c15a7e90b3d2f4a6e8091b2c3d4e5f60')
@@ -478,6 +479,9 @@ def build():
     stream_pair('image_a', image_a, greedy_ops(image_a), 'first-family model, not listed')
     image_listed = with_model(base, LISTED_MODEL)
     stream_pair('image_listed', image_listed, greedy_ops(image_listed), 'listed model of 28 bytes, no zero byte')
+    image_listed_2 = with_model(base, LISTED_MODEL_2)
+    stream_pair('image_listed_2', image_listed_2, greedy_ops(image_listed_2),
+                'second listed model of 28 bytes, no zero byte')
     # the same image with a planted serial number and a planted key, for the tests of the private values
     image_planted = bytearray(image_a)
     image_planted[0x20:0x20 + len(PLANT_SERIAL)] = PLANT_SERIAL
