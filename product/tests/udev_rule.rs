@@ -230,8 +230,8 @@ fn the_readme_has_the_linux_steps_in_order() {
     let steps = [
         "hydra udev-rule",
         "/etc/udev/rules.d/",
-        "udevadm control --reload-rules",
-        "udevadm trigger",
+        "sudo udevadm control --reload-rules",
+        "sudo udevadm trigger",
         "hydra radio-info",
     ];
     let start = readme.find("## Linux").expect("a Linux section");

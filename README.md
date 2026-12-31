@@ -127,6 +127,6 @@ access to the user at the seat: it needs no group, and hydra needs no root. It i
 2. Put the rule into `/etc/udev/rules.d/` with the same file name, for example
    `hydra udev-rule | sudo tee /etc/udev/rules.d/70-hydra.rules`. You must keep the file name `70-hydra.rules`: a rule
    file with a later name can undo the access.
-3. Reload the rules with `udevadm control --reload-rules`.
-4. Run `udevadm trigger`, or disconnect the radio and connect it again.
+3. Reload the rules with `sudo udevadm control --reload-rules`.
+4. Run `sudo udevadm trigger`, or disconnect the radio and connect it again.
 5. Check the access with `hydra radio-info`.
