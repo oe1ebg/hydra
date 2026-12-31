@@ -1,5 +1,6 @@
-//! The product of hydra (capability `product-cli`): the kit's command line layer with three read-only commands of the
-//! Hytera pack: `radio-info` and `radio-read` for a connected radio and `show` for a file.
+//! The product of hydra (capability `product-cli`): the kit's command line layer with four read-only commands of the
+//! Hytera pack: `radio-info` and `radio-read` for a connected radio, `show` for a file and `udev-rule`, which prints
+//! the Linux device permission rule (module [`udev`]).
 //!
 //! The product has no radio of its own in the kit's sense (`radios` is empty), so every built-in radio command refuses
 //! before it opens a device. Its kit holds no file format, so no built-in file command decodes an image. One kit gap
@@ -12,6 +13,7 @@
 pub mod names;
 pub mod read;
 pub mod show;
+pub mod udev;
 
 use rigpack_cli::{Call, CommandSpec, Extension, Product};
 use rigpack_codec::Kit;
@@ -112,14 +114,15 @@ impl Extension for RadioInfo {
 static RADIO_INFO: RadioInfo = RadioInfo::system();
 static SHOW: show::Show = show::Show;
 static RADIO_READ: read::RadioRead = read::RadioRead;
+static UDEV_RULE: udev::UdevRule = udev::UdevRule;
 
-/// The product: the name, the version, the empty kit, `radio-info`, `show` and no radio.
+/// The product: the name, the version, the empty kit, the four commands and no radio.
 pub static PRODUCT: Product = Product {
     name: "hydra",
     version: env!("CARGO_PKG_VERSION"),
     about: "Hytera radios on the rigpack kit",
     kit: &KIT,
-    extensions: &[&RADIO_INFO, &SHOW, &RADIO_READ],
+    extensions: &[&RADIO_INFO, &SHOW, &RADIO_READ, &UDEV_RULE],
     radios: &[],
 };
 

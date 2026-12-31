@@ -188,6 +188,7 @@ fn help_and_version_work_without_a_radio() {
     assert_eq!(help.code, 0);
     assert!(help.out.contains("radio-info"), "{}", help.out);
     assert!(help.out.contains("show"), "{}", help.out);
+    assert!(help.out.contains("udev-rule"), "{}", help.out);
     let version = go(&PRODUCT, &["--version"]);
     assert_eq!(version.code, 0);
     assert!(version.out.starts_with("hydra "), "{}", version.out);
@@ -631,7 +632,7 @@ fn the_errors_of_a_user_have_a_message_and_a_detail() {
                 f.plug(VENDOR, FIRST, 512);
                 f.deny_open(true);
             }),
-            "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again.",
+            "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again. Run `hydra udev-rule` for the rule that gives your user access.",
             "io",
             "permission",
         ),
@@ -641,7 +642,7 @@ fn the_errors_of_a_user_have_a_message_and_a_detail() {
                 f.plug(VENDOR, FIRST, 512);
                 f.deny_claim(true);
             }),
-            "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again.",
+            "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again. Run `hydra udev-rule` for the rule that gives your user access.",
             "io",
             "permission",
         ),

@@ -144,7 +144,7 @@ fn private_folders() -> Vec<PathBuf> {
 
 // REQ-16
 #[test]
-fn the_help_lists_the_three_commands_and_says_that_ctrl_c_waits() {
+fn the_help_lists_the_four_commands_and_says_that_ctrl_c_waits() {
     let _serial = serial();
     let (mut out, mut err) = (Vec::new(), Vec::new());
     run(
@@ -154,7 +154,7 @@ fn the_help_lists_the_three_commands_and_says_that_ctrl_c_waits() {
         &mut err,
     );
     let help = String::from_utf8(out).unwrap();
-    for name in ["radio-info", "show", "radio-read"] {
+    for name in ["radio-info", "show", "radio-read", "udev-rule"] {
         assert!(help.contains(name), "{help}");
     }
     let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -1095,7 +1095,7 @@ fn the_errors_of_a_user_have_messages_for_radio_read() {
     // held interface, denied access
     for (held, message) in [
         (true, "The radio is in use by another program. Close the other program and try again."),
-        (false, "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again."),
+        (false, "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again. Run `hydra udev-rule` for the rule that gives your user access."),
     ] {
         let rig = good();
         if held {
