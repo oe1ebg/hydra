@@ -1136,3 +1136,51 @@ fn the_errors_of_a_user_have_messages_for_radio_read() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// REQ-3, REQ-4
+#[test]
+fn several_radios_give_the_message_and_open_and_write_nothing() {
+    let _serial = serial();
+    let message = "Several supported Hytera radios are connected. Connect only one radio and try again. Nothing was read.";
+    let dir = scratch("several");
+    let out = dir.join("image.out");
+    for json in [false, true] {
+        let rig = good();
+        rig.fake.plug(VENDOR, 0x0A11, 512);
+        let mut args = vec![
+            "radio-read",
+            out.to_str().unwrap(),
+            "--allow-untested-model",
+        ];
+        if json {
+            args.push("--json");
+        }
+        let r = rig.go(&args, None, None);
+        assert!(rig.fake.outs().is_empty());
+        assert!(!out.exists());
+        if json {
+            let v: Value = serde_json::from_str(&r.out).unwrap();
+            assert_eq!(v["message"], message);
+            assert!(v["detail"].as_str().unwrap().contains("device-ambiguous:"));
+            assert_eq!(
+                r.code,
+                rigpack_io::report::exit_of_code(v["code"].as_str().unwrap())
+            );
+        } else {
+            assert!(r.out.is_empty(), "{}", r.out);
+            let lines: Vec<&str> = r
+                .err
+                .lines()
+                .skip_while(|l| !l.starts_with("error: "))
+                .collect();
+            assert_eq!(lines[0], format!("error: {message}"));
+            assert!(
+                lines[1].starts_with("detail: io: device-ambiguous:"),
+                "{}",
+                r.err
+            );
+            assert_ne!(r.code, 0);
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
