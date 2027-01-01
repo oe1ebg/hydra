@@ -11,22 +11,17 @@ use std::path::Path;
 
 use rigpack_cli::{ArgSpec, Call, CommandSpec, Extension, ValueType};
 use rigpack_codec::secrets::is_marker;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
+use crate::document::{
+    facts_and_document, object_of, refusal_not_read, refusal_not_regular, refusal_too_large,
+};
+pub use crate::document::{
+    file_facts, Refusal, CODE_NOT_READ, CODE_NOT_REGULAR, CODE_TOO_LARGE, MAX_FILE_BYTES,
+};
 use crate::names;
-use hydra_pack::file::{parse, FileError, HeaderValue, VendorFile};
-use hydra_pack::secret::render::{header_text, render, Audience, Options};
+use hydra_pack::secret::render::Audience;
 use hydra_pack::tables::has_tables;
-
-/// The largest file that `show` reads: 64 MiB.
-pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
-
-/// The code of a file that is missing or cannot be read.
-pub const CODE_NOT_READ: &str = "file_not_read";
-/// The code of a path that is not a regular file.
-pub const CODE_NOT_REGULAR: &str = "not_a_regular_file";
-/// The code of a file over the limit.
-pub const CODE_TOO_LARGE: &str = "file_too_large";
 
 static SHOW_SPEC: CommandSpec = CommandSpec {
     name: "show",
@@ -59,27 +54,6 @@ impl Extension for Show {
     }
 }
 
-/// A refusal: a stable code and a message with no content of the file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Refusal {
-    pub code: &'static str,
-    pub message: &'static str,
-}
-
-fn refusal_of_file(e: &FileError) -> Refusal {
-    Refusal {
-        code: e.reason(),
-        message: match e {
-            FileError::KindNotKnown => "the file is not a vendor file or a saved image",
-            FileError::Damaged(_) => "the container is damaged",
-            FileError::NotDecrypted => "the body did not decrypt to an image",
-            FileError::VariantNotKnown => "the image variant is not known",
-            FileError::TooLarge => "the file is too large",
-            FileError::TotalSizeTooSmall => "the total size field is too small",
-        },
-    }
-}
-
 /// The flag of an open that does not wait for a writer (`O_NONBLOCK`), for the Unix targets where the product
 /// declares its value. None elsewhere: there the check before the open and the check of the opened file stay.
 #[cfg(unix)]
@@ -106,27 +80,6 @@ const fn no_wait_flag() -> Option<i32> {
         Some(0x4)
     } else {
         None
-    }
-}
-
-fn refusal_not_read() -> Refusal {
-    Refusal {
-        code: CODE_NOT_READ,
-        message: "the file cannot be read",
-    }
-}
-
-fn refusal_not_regular() -> Refusal {
-    Refusal {
-        code: CODE_NOT_REGULAR,
-        message: "the path is not a regular file",
-    }
-}
-
-fn refusal_too_large() -> Refusal {
-    Refusal {
-        code: CODE_TOO_LARGE,
-        message: "the file is larger than 64 MiB",
     }
 }
 
@@ -175,30 +128,6 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>, Refusal> {
         return Err(refusal_too_large());
     }
     Ok(bytes)
-}
-
-/// A header value: its text up to the first zero byte, the count of the bytes after that zero byte, never those bytes.
-fn header_value(v: &HeaderValue) -> Value {
-    let (text, rest) = header_text(&v.raw);
-    json!({"text": text, "rest_length": rest, "status": "unconfirmed"})
-}
-
-/// The facts of the file: the kind, the sizes, the container version, the findings, the lengths of the opaque bytes
-/// and the three header values (unconfirmed). Never the display name, never the opaque bytes.
-pub fn file_facts(file: &VendorFile, file_size: usize) -> Value {
-    json!({
-        "kind": file.kind.name(),
-        "file_size": file_size,
-        "image_size": file.image.len(),
-        "container_version": file.container.as_ref().map(|c| c.version),
-        "findings": file.findings.iter().map(|f| f.name()).collect::<Vec<_>>(),
-        "section_a_length": file.container.as_ref().map(|c| c.section_a.len()),
-        "section_b_length": file.container.as_ref().map(|c| c.section_b.len()),
-        "extra_length": file.extra.len(),
-        "model_code": header_value(&file.header.model_code),
-        "model_string": header_value(&file.header.model_string),
-        "firmware_version": header_value(&file.header.firmware_version),
-    })
 }
 
 // ---- the text ---------------------------------------------------------------------------------------------------------
@@ -576,46 +505,17 @@ pub fn run_show(call: &mut Call, path: &Path, shared: bool) -> u8 {
         Ok(b) => b,
         Err(r) => return fail(call, path, &r),
     };
-    let file = match parse(&bytes) {
-        Ok(f) => f,
-        Err(e) => return fail(call, path, &refusal_of_file(&e)),
-    };
     let audience = if shared {
         Audience::Shared
     } else {
         Audience::Local
     };
-    // never reveals a hidden range; unknown bytes show place and length only
-    let options = Options {
-        reveal_hidden: false,
-        hide_unknown_content: true,
+    let (facts, doc) = match facts_and_document(&bytes, audience) {
+        Ok(r) => r,
+        Err(r) => return fail(call, path, &r),
     };
-    let doc = match render(&file.image, audience, &options) {
-        Ok(d) => d,
-        Err(e) => {
-            let message = match e.reason() {
-                "too_short" => "the image is shorter than its header",
-                "not_an_image" => "the image has no directory",
-                _ => "the image format is not supported",
-            };
-            return fail(
-                call,
-                path,
-                &Refusal {
-                    code: e.reason(),
-                    message,
-                },
-            );
-        }
-    };
-    // the pack's document with the user names; the pack still decides which layouts have tables
-    let doc = names::user_codeplug(&doc);
-    let facts = file_facts(&file, bytes.len());
     let text = if call.json {
-        let mut m = Map::new();
-        m.insert("file".into(), facts);
-        m.insert("codeplug".into(), doc);
-        format!("{}\n", Value::Object(m))
+        format!("{}\n", object_of(facts, doc))
     } else {
         text_of(&facts, &doc)
     };

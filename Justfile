@@ -32,3 +32,9 @@ spec-validate:
 [doc("Write THIRD-PARTY-NOTICES.txt again (run it when Cargo.lock changes)")]
 notices:
     python3 -B tools/notices.py
+
+[doc("Build the page of web/app into web/app/dist (needs pnpm, wasm-pack and Node 26 or newer)")]
+web-build:
+    pnpm --dir web/app run build:wasm
+    pnpm --dir web/app install --frozen-lockfile
+    pnpm --dir web/app run build

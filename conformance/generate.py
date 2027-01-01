@@ -217,6 +217,9 @@ def build():
     plain = make_container(img_a)
     add("plain_valid.sample", plain, "plain", "plain factory container", image="bare_valid.sample",
         fields=fields_of(plain), header=header_of(img_a))
+    # the same bytes under the second extension of a vendor file: the kind comes from the content, not the name
+    add("plain_second_extension.rcdx", plain, "plain", "plain factory container under the second extension",
+        image="bare_valid.sample", fields=fields_of(plain), header=header_of(img_a))
     add("plain_variant.sample", make_container(img_variant_b), "plain",
         "plain container, RCDB in place, byte 1 is 0x02", expect="refuse:variant_not_known")
 

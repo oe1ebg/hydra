@@ -1,0 +1,65 @@
+# The Pages workflow. It builds the page of web/app and deploys it to GitHub Pages on a push to main.
+# Every action is pinned to a full commit SHA. The workflow uses no secret and no REST API call.
+# `tools/check_pages_workflow.py` checks the structure of this file.
+
+name: Pages
+
+# No permissions at the top level: each job asks for its own.
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Install the tools
+        run: |
+          rustup toolchain install
+          npm install --global pnpm@12.15.0
+          cargo install wasm-pack --locked --version 0.15.0
+      - name: Build the wasm package
+        run: pnpm --dir web/app run build:wasm
+      - name: Install the packages of the page
+        run: pnpm --dir web/app install --frozen-lockfile
+      - name: Check, test and build the page
+        run: |
+          pnpm --dir web/app run typecheck
+          pnpm --dir web/app run test
+          pnpm --dir web/app run build
+          python3 tools/check_web_build.py binding
+          python3 tools/check_web_build.py built
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: web/app/dist
+
+  deploy:
+    name: deploy
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

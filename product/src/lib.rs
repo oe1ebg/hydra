@@ -10,6 +10,7 @@
 //! the model text, the series, the firmware and the status. It is not offered over MCP. `show` is in the module [`show`], and
 //! `radio-read` in the module [`read`].
 
+pub mod document;
 pub mod names;
 pub mod read;
 pub mod show;
@@ -18,6 +19,7 @@ pub mod udev;
 use rigpack_cli::{Call, CommandSpec, Extension, Product};
 use rigpack_codec::Kit;
 use rigpack_io::report::{error_json, exit_of_code};
+use rigpack_io::usb::UsbOpener;
 use rigpack_io::{Clock, DriverError, PacketOpener, SystemClock};
 use serde_json::json;
 
@@ -35,7 +37,10 @@ static RADIO_INFO_SPEC: CommandSpec = CommandSpec {
 
 /// The opener of the system: the kit's opener over the USB stack, with the pack's declaration.
 fn system_open() -> Box<dyn PacketOpener> {
-    Box::new(hydra_pack::system_opener(Box::new(SystemClock)))
+    Box::new(UsbOpener::system(
+        hydra_pack::usb_settings().clone(),
+        Box::new(SystemClock),
+    ))
 }
 
 /// The subcommand `radio-info`.
