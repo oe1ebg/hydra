@@ -64,13 +64,8 @@ if ! cmp -s THIRD-PARTY-NOTICES.txt "$scratch/THIRD-PARTY-NOTICES.txt"; then
   exit 1
 fi
 python3 -B tools/notices.py --covers THIRD-PARTY-NOTICES.txt
-if cargo deny --version >/dev/null 2>&1; then
-  deny_found="$(cargo deny --version | awk '{print $2}')"
-  if [ "$deny_found" != "$DENY_VERSION" ]; then
-    echo "   (warning: cargo-deny $deny_found is installed, $DENY_VERSION is pinned; running the check anyway)"
-  fi
-  cargo deny --locked check
-else echo "   (skipped: cargo-deny not installed; the pinned version is $DENY_VERSION)"; fi
+python3 -B tools/test_deny_check.py
+bash tools/deny_check.sh "$DENY_VERSION"
 
 step "rust"
 cargo fmt --all -- --check
