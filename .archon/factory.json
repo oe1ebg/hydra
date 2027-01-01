@@ -10,7 +10,9 @@
     "just",
     "cargo",
     "python3",
-    "npm"
+    "npm",
+    "pnpm",
+    "wasm-pack"
   ],
   "checks": [
     {
