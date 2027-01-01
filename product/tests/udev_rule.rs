@@ -243,7 +243,8 @@ fn the_readme_has_the_linux_steps_in_order() {
     }
     assert!(section.contains(RULE_NAME));
     assert!(section.contains("keep the file name"));
-    assert!(section.contains("not tested yet on Linux with a radio"));
+    assert!(section
+        .contains("tested on Linux (Debian 13, x86_64) with one HM785, product id 0x0A11. Product id 0x0A12 is not tested."));
     let lower = readme.to_lowercase();
     for banned in [
         "first family",

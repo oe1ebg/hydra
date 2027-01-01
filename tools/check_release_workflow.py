@@ -16,13 +16,11 @@ SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 VERSION_TAG_RE = re.compile(r"^'?\"?(v?)\[0-9\]\+\.\[0-9\]\+\.\[0-9\]\+")
 TARGETS = [
     "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-gnu",
 ]
 RUNNERS = {
     "aarch64-apple-darwin": "macos-15",
-    "x86_64-apple-darwin": "macos-15-intel",
     "aarch64-unknown-linux-gnu": "ubuntu-22.04-arm",
     "x86_64-unknown-linux-gnu": "ubuntu-22.04",
 }
@@ -58,7 +56,7 @@ DEFAULT_REF_RE = r"^\s+DEFAULT_REF:\s*refs/remotes/origin/\$\{\{\s*github\.event
 ASSET_QUERY_RE = re.compile(
     r'^\s*[A-Za-z_][A-Za-z0-9_]*="\$\(gh release view [^)]*\)"\s*\|\|\s*'
     r'\{\s*echo "::error::[^"]*";\s*exit 1;?\s*\}\s*$')
-FOUR_LINES = 'test "$(wc -l < SHA256SUMS)" -eq 4'
+THREE_LINES = 'test "$(wc -l < SHA256SUMS)" -eq 3'
 SHELL_RE = re.compile(r"(?:^|[\s{,])[\"']?shell[\"']?\s*:")
 DEFAULTS_RE = re.compile(r"(?:^|[\s{,])[\"']?defaults[\"']?\s*:")
 TOKEN_RE = re.compile(r"secrets\.|github\.token|\bGH_TOKEN\b|\bGITHUB_TOKEN\b")
@@ -448,7 +446,7 @@ def check_checkouts(fname, jobs, errors):
 def check_matrix(fname, jobs, errors):
     text = "\n".join(jobs.get("build", []))
     found = re.findall(r"\{\s*target:\s*(\S+?),\s*runner:\s*(\S+?)\s*\}", text)
-    if len(found) != 4 or sorted(t for t, _ in found) != sorted(TARGETS):
+    if len(found) != len(TARGETS) or sorted(t for t, _ in found) != sorted(TARGETS):
         errors.append(f"{fname}: the build matrix must have exactly the targets {TARGETS}, found {[t for t, _ in found]}")
     for target, runner in found:
         if target in RUNNERS and runner != RUNNERS[target]:
@@ -515,8 +513,8 @@ def check_release(fname, text, lines, blocks, jobs, errors):
     if not re.search(r"sha256sum -c SHA256SUMS", text):
         errors.append(f"{fname}: SHA256SUMS is not checked with `sha256sum -c`")
     draft_runs = [s["run"] for s in parse_steps(jobs.get("draft-release", [])) if s["run"] is not None]
-    if not any(l == FOUR_LINES for run in draft_runs for l in run.splitlines()):
-        errors.append(f"{fname}: the draft-release job does not check that SHA256SUMS has four lines")
+    if not any(l == THREE_LINES for run in draft_runs for l in run.splitlines()):
+        errors.append(f"{fname}: the draft-release job does not check that SHA256SUMS has three lines")
     check_draft_and_formula_build(fname, jobs, errors)
     for line in blocks.get("env", []):
         if TOKEN_RE.search(line):

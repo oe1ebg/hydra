@@ -15,7 +15,7 @@ Licence: MIT, see `LICENSE`.
 ## Install
 
 There is no release yet. After the first release, install the `hydra` program in one of these ways. The builds are for
-macOS and Linux, on ARM (aarch64) and on Intel (x86_64).
+macOS on ARM (aarch64), and for Linux on ARM (aarch64) and on Intel (x86_64). There is no build for a Mac with Intel.
 
 Homebrew:
 
@@ -120,7 +120,8 @@ A file over 64 MiB, a folder and a named pipe are refused with exit code 1.
 ## Linux
 
 On Linux, your user needs access to the USB device of the radio. A device permission rule gives it. The rule gives
-access to the user at the seat: it needs no group, and hydra needs no root. It is not tested yet on Linux with a radio.
+access to the user at the seat: it needs no group, and hydra needs no root.
+It is tested on Linux (Debian 13, x86_64) with one HM785, product id 0x0A11. Product id 0x0A12 is not tested.
 
 1. Print the rule with `hydra udev-rule`, or copy the file `70-hydra.rules` from the archive. The command only prints
    and writes no file.

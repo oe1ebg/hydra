@@ -259,17 +259,17 @@ class CheckerTest(unittest.TestCase):
         (self.wf / "release.yml").write_text(text)
         self.assertFails("SHA256SUMS")
 
-    def test_four_line_test_of_sha256sums(self):
-        self.edit("release.yml", 'test "$(wc -l < SHA256SUMS)" -eq 4', "true")
-        self.assertFails("four lines")
+    def test_three_line_test_of_sha256sums(self):
+        self.edit("release.yml", 'test "$(wc -l < SHA256SUMS)" -eq 3', "true")
+        self.assertFails("three lines")
 
-    def test_four_line_test_must_be_a_whole_line(self):
-        four = 'test "$(wc -l < SHA256SUMS)" -eq 4'
-        for variant in (four + " || true", "echo x && " + four, "if false; then\n" + four + "\n          fi"):
+    def test_three_line_test_must_be_a_whole_line(self):
+        three = 'test "$(wc -l < SHA256SUMS)" -eq 3'
+        for variant in (three + " || true", "echo x && " + three, "if false; then\n" + three + "\n          fi"):
             with self.subTest(variant=variant):
                 self.fresh()
-                self.edit("release.yml", four, variant)
-                self.assertFails("four lines")
+                self.edit("release.yml", three, variant)
+                self.assertFails("three lines")
 
     def test_token_in_a_job_env_or_at_the_top(self):
         token = "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n"
@@ -426,7 +426,7 @@ class CheckerTest(unittest.TestCase):
         self.edit("release.yml", "ubuntu-22.04-arm", "ubuntu-22.04")
         self.assertFails("aarch64-unknown-linux-gnu must build on ubuntu-22.04-arm")
 
-    def test_fifth_or_windows_or_missing_target(self):
+    def test_extra_or_windows_or_missing_target(self):
         win = "          - { target: x86_64-pc-windows-msvc, runner: windows-2022 }\n"
         last = "          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }\n"
         self.edit("release.yml", last, last + win)
@@ -434,6 +434,9 @@ class CheckerTest(unittest.TestCase):
         self.assertFails("Windows")
         self.fresh()
         self.edit("release.yml", last, "")
+        self.assertFails("exactly the targets")
+        self.fresh()
+        self.edit("release.yml", last, last + "          - { target: x86_64-apple-darwin, runner: macos-15-intel }\n")
         self.assertFails("exactly the targets")
 
     def test_dist_config_targets_and_installers(self):

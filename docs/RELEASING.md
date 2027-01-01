@@ -38,7 +38,7 @@ because homebrew-core has another program as `hydra`. The command, the archives 
      OpenPGP signature fails whatever keys exist); the tag name inside the tag object is the pushed name; the commit
      of the tag is the commit of the push event (`GITHUB_SHA`); that commit is merged into the default branch
      (`.github/scripts/verify-release-tag.sh`);
-   - the dist plan: `dist plan --tag` must list exactly the four archives `hydra-<target>.tar.xz` and the
+   - the dist plan: `dist plan --tag` must list exactly the three archives `hydra-<target>.tar.xz` and the
      installer `hydra-radio.rb`, for the pushed tag (`tools/check_dist_plan.py`);
    - the dist profile: `cargo build --profile dist --locked` builds the program once;
    - `tools/ci.sh`.
@@ -46,7 +46,7 @@ because homebrew-core has another program as `hydra`. The command, the archives 
    The build, formula-build and draft-release jobs check out exactly the commit of the push event.
    The `formula-build` job builds `hydra-radio.rb` with read access only and passes it on as an artifact. The
    `draft-release` job runs no dist and no installer; only its step "Create the draft release" has a token.
-4. Check the draft release. It has four archives (aarch64 and x86_64, macOS and Linux), `SHA256SUMS` and
+4. Check the draft release. It has three archives (macOS aarch64, Linux aarch64 and x86_64), `SHA256SUMS` and
    `hydra-radio.rb`. Download them and run `sha256sum -c SHA256SUMS`.
 5. Publish the draft. This starts the `Formula` workflow, which pushes `hydra-radio.rb` to the tap. Only a stable release
    updates the formula: a release marked as a prerelease, or a tag with a part after the patch number (for example
@@ -61,17 +61,16 @@ A second run of the workflow for the same tag makes a second draft release. The 
 
 ## Cost
 
-macOS runner minutes cost more than Linux minutes on a private repository. Tag only a version that is ready, so full
-runs stay few.
+macOS runner minutes cost more than Linux minutes on a private repository. One of the three builds runs on macOS. Tag
+only a version that is ready, so full runs stay few.
 
 ## Runners
 
-The build matrix has four targets and four runner labels:
+The build matrix has three targets and three runner labels:
 
 | Target | Runner label |
 | --- | --- |
 | `aarch64-apple-darwin` | `macos-15` |
-| `x86_64-apple-darwin` | `macos-15-intel` |
 | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` |
 | `x86_64-unknown-linux-gnu` | `ubuntu-22.04` |
 
@@ -86,7 +85,7 @@ repository has no such runner, the `build` job for this target waits and does no
 2. Build the archive on any Linux ARM machine with the pinned dist version
    (`dist build --tag vX.Y.Z --artifacts=local --target aarch64-unknown-linux-gnu`), and add
    `target/distrib/hydra-aarch64-unknown-linux-gnu.tar.xz` to the draft release by hand.
-3. Add its line to `SHA256SUMS` (`sha256sum hydra-*.tar.xz > SHA256SUMS`, over all four archives).
+3. Add its line to `SHA256SUMS` (`sha256sum hydra-*.tar.xz > SHA256SUMS`, over all three archives).
 
 ## dist
 
@@ -104,8 +103,8 @@ and sets thin LTO). A change of the dist version is its own commit. After the ch
 
 The checks above read text and synthetic data. Only the first tag shows:
 
-- that the four runner labels exist and start;
+- that the three runner labels exist and start;
 - that the JSON output of `dist plan` has the shape that `tools/check_dist_plan.py` reads;
-- that the build with the dist profile works on each of the four runners;
-- that the draft release has the four archives, `SHA256SUMS` and `hydra-radio.rb`, and stays a draft;
+- that the build with the dist profile works on each of the three runners;
+- that the draft release has the three archives, `SHA256SUMS` and `hydra-radio.rb`, and stays a draft;
 - that the formula push to the tap works after the owner publishes.
