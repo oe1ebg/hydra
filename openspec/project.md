@@ -52,3 +52,4 @@ A write path, an editor and live reads on Windows are not in these stages.
 | 11 | `secret-data` | Secret and private regions, redaction by default | 1 |
 | 12 | `findings` | What hydra reports about a model, bytes, values or answers it does not know, and what a report hides | 1 |
 | 13 | `product-cli` | The product built from the kit: commands, options, exit codes | 1 |
+| 14 | `product-web` | A page on GitHub Pages that shows a vendor file or a saved image in the shared view, in the browser | 1 |

@@ -13,8 +13,8 @@ rigpack-proto.workspace = true
 rigpack-spec.workspace = true
 # The documents of the kit (the redaction marker and the unknown-bytes entries) are JSON values.
 serde_json = "1"
-# The kit's USB opener (nusb backend). The pack only builds the opener from its own declaration.
-rigpack-io = { workspace = true, features = ["usb"] }
+# The kit's IO layer without the system USB, so that the pack builds for the browser target. The product builds the opener.
+rigpack-io.workspace = true
 
 [dev-dependencies]
 # The kit's fake USB, for the tests: no test opens a device.
