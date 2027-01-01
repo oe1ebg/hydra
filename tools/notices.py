@@ -39,6 +39,11 @@ It is generated: `just notices` writes this file again, and tools/ci.sh checks t
 """
 
 
+# Author addresses in copyright lines are left out: the file is public and the address is not part of the licence.
+EMAIL = re.compile(r"\s*<?[\w.+-]+@[\w-]+(?:\.[\w-]+)+>?")
+EMAIL_GAP = re.compile(r"\s+$")
+
+
 class NoticesError(Exception):
     pass
 
@@ -93,7 +98,8 @@ def find_root(package_dir):
 
 def normalise(raw):
     text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
-    lines = [line.rstrip() for line in text.split("\n")]
+    text = EMAIL.sub("", text)
+    lines = [EMAIL_GAP.sub("", line).rstrip() for line in text.split("\n")]
     while lines and not lines[-1]:
         lines.pop()
     while lines and not lines[0]:
