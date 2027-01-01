@@ -4,3 +4,7 @@
 node_modules/
 *.pcap
 *.pcapng
+
+# the page: the wasm package that wasm-pack builds, the built page, and the installed packages (node_modules/ above)
+/web/app/src/module/
+/web/app/dist/

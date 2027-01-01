@@ -22,8 +22,6 @@ pub mod unpack;
 
 use std::sync::OnceLock;
 
-use rigpack_io::usb::UsbOpener;
-use rigpack_io::Clock;
 use rigpack_proto::{Protocol, UsbSettings};
 
 // The pack builds against the pinned kit from its first commit.
@@ -40,7 +38,7 @@ pub fn spec() -> &'static Spec {
 }
 
 /// The USB declaration of the pack: the vendor id and the table of known product ids with their interface and
-/// endpoints. It is the one the kit's opener applies.
+/// endpoints. It is the one the kit's opener applies; the product builds that opener (the pack has no system USB, so it builds for the browser).
 pub fn usb_settings() -> &'static UsbSettings {
     static USB: OnceLock<UsbSettings> = OnceLock::new();
     USB.get_or_init(|| {
@@ -50,9 +48,4 @@ pub fn usb_settings() -> &'static UsbSettings {
             .expect("the protocol of the pack declares usb")
             .clone()
     })
-}
-
-/// The kit's opener over the system USB stack, with the declaration of the pack. Opening a device sends no frame.
-pub fn system_opener(clock: Box<dyn Clock>) -> UsbOpener {
-    UsbOpener::system(usb_settings().clone(), clock)
 }

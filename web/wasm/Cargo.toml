@@ -1,0 +1,32 @@
+[package]
+name = "hydra-web-wasm"
+description = "The wasm module of the hydra page: the bytes of one file in, the JSON of `hydra show --shared --json` out"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hydra-pack = { path = "../../packs/hytera" }
+# The names module of the product names the kit's driver errors; the IO crate has no system USB here.
+rigpack-io.workspace = true
+serde_json = "1"
+# The exact version that the lock file holds through the USB stack. The kit's wasm binding is not used: it exports
+# identify, read and write, and the page has no function that talks to a radio.
+wasm-bindgen = "=0.2.130"
+
+[dev-dependencies]
+# The program, to compare its `show --shared --json` with the function of this crate.
+hydra = { path = "../../product" }
+rigpack-cli.workspace = true
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+
+# The workspace forbids unsafe code. The macros of wasm-bindgen expand to it, so this crate denies it and allows it in
+# the one module of the generated glue.
+[lints.rust]
+unsafe_code = "deny"

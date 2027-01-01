@@ -50,6 +50,38 @@ step "dist plan"
 if command -v dist >/dev/null; then dist plan --output-format=json | python3 -B tools/check_dist_plan.py
 else echo "   (skipped: dist not installed)"; fi
 
+step "browser target"
+# The pack and the wasm crate of the page must build for the browser (capability product-web, H14.1).
+if command -v rustup >/dev/null && rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
+    cargo check -p hydra-pack --target wasm32-unknown-unknown --locked
+    cargo check -p hydra-web-wasm --target wasm32-unknown-unknown --locked
+else echo "   (skipped: the target wasm32-unknown-unknown is not installed)"; fi
+
+step "pages workflow"
+python3 -B tools/check_pages_workflow.py
+python3 -B tools/test_check_pages_workflow.py
+
+step "web checks (tests of the checks, pin of the kit packages)"
+python3 -B tools/test_check_web_build.py
+python3 -B tools/check_web_build.py pin
+
+step "web page"
+# The wasm package, the packages of the page, the type check, the page tests, the build and the checks of the built files.
+node_major=0
+if command -v node >/dev/null; then node_major="$(node -p 'process.versions.node.split(".")[0]')"; fi
+if ! command -v pnpm >/dev/null; then echo "   (skipped: pnpm not installed)"
+elif ! command -v wasm-pack >/dev/null; then echo "   (skipped: wasm-pack not installed)"
+elif [ "$node_major" -lt 26 ]; then echo "   (skipped: Node 26 or newer needed, found $node_major)"
+else
+    pnpm --dir web/app run build:wasm
+    pnpm --dir web/app install --frozen-lockfile
+    pnpm --dir web/app run typecheck
+    pnpm --dir web/app run test
+    pnpm --dir web/app run build
+    python3 -B tools/check_web_build.py binding
+    python3 -B tools/check_web_build.py built
+fi
+
 step "rust"
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings

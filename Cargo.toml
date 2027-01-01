@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["packs/hytera", "product"]
+members = ["packs/hytera", "product", "web/wasm"]
 
 [workspace.package]
 version = "0.1.0-rc.1"

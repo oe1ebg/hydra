@@ -399,6 +399,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydra-web-wasm"
+version = "0.1.0-rc.1"
+dependencies = [
+ "hydra",
+ "hydra-pack",
+ "rigpack-cli",
+ "rigpack-io",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -86,7 +86,7 @@ fn the_manifest_lists_exactly_the_files_of_the_directory() {
     let mut present: Vec<String> = std::fs::read_dir(conformance())
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
-        .filter(|n| n.ends_with(".sample"))
+        .filter(|n| n.ends_with(".sample") || n.ends_with(".rcdx"))
         .collect();
     present.sort();
     assert_eq!(listed, present);
@@ -487,6 +487,8 @@ fn tracked_files(dir: &Path, out: &mut Vec<PathBuf>) {
         }
         if path.is_dir() {
             tracked_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "wasm") {
+            // the built wasm module of the page holds the compiled pack, and the build output is not tracked
         } else {
             out.push(path);
         }
