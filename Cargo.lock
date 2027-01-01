@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "hydra"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "hydra-pack",
  "rigpack-cli",
@@ -389,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-pack"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "rigpack-codec",
  "rigpack-io",
