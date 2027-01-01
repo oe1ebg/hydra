@@ -149,6 +149,9 @@ pub const MSG_IN_USE: &str =
 pub const MSG_NO_PERMISSION: &str = "hydra has no permission to use the USB device of the radio. Give your user access to the device (on Linux with a device permission rule) and try again. Run `hydra udev-rule` for the rule that gives your user access.";
 /// The user message for a radio that does not answer.
 pub const MSG_NO_ANSWER: &str = "The radio did not answer. Check that the radio is switched on and that the USB cable is connected, then try again.";
+/// The user message for several supported radios on the USB.
+pub const MSG_SEVERAL: &str =
+    "Several supported Hytera radios are connected. Connect only one radio and try again. Nothing was read.";
 const MSG_STOPPED: &str = "The read was stopped. No file was saved.";
 const MSG_NORMAL_USE: &str = "The radio can be used normally.";
 const MSG_OFF_ON: &str = "Switch the radio off and on before you use it again.";
@@ -192,6 +195,7 @@ pub fn driver_message(error: &DriverError) -> Option<String> {
         DriverError::Io(IoError::DeviceNotFound { .. }) => Some(MSG_NO_DEVICE.to_string()),
         DriverError::Io(IoError::InterfaceHeld { .. }) => Some(MSG_IN_USE.to_string()),
         DriverError::Io(IoError::UsbPermissionDenied { .. }) => Some(MSG_NO_PERMISSION.to_string()),
+        DriverError::Io(IoError::AmbiguousDevice { .. }) => Some(MSG_SEVERAL.to_string()),
         DriverError::Io(IoError::Timeout) => Some(MSG_NO_ANSWER.to_string()),
         other if failure_timeout(other) => Some(MSG_NO_ANSWER.to_string()),
         DriverError::Interrupted => {
@@ -243,6 +247,19 @@ mod tests {
             Some(LayoutId::OlderFamily)
         );
         assert_eq!(layout_of_user_name("not known"), None);
+    }
+
+    // REQ-3
+    #[test]
+    fn several_radios_have_a_message_without_a_number() {
+        let error = DriverError::Io(IoError::AmbiguousDevice {
+            vendor_id: 0x1234,
+            product_id: 0x5678,
+            count: 2,
+        });
+        let message = driver_message(&error).unwrap();
+        assert_eq!(message, MSG_SEVERAL);
+        assert!(!message.chars().any(|c| c.is_ascii_digit()));
     }
 
     // REQ-1

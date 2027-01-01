@@ -6,7 +6,8 @@
 //! before it opens a device. Its kit holds no file format, so no built-in file command decodes an image. One kit gap
 //! stays open: the error of `capture export` quotes a part of a file that is not a capture (`product-cli` H13.3).
 //!
-//! `radio-info` is a kit extension: it runs the pack's identify function with the pack's opener, and shows the radio,
+//! `radio-info` is a kit extension: it runs the pack's identify function with the product's opener (the kit's USB opener with the pack's USB
+//! declaration), and shows the radio,
 //! the model text, the series, the firmware and the status. It is not offered over MCP. `show` is in the module [`show`], and
 //! `radio-read` in the module [`read`].
 
@@ -54,7 +55,7 @@ impl RadioInfo {
         RadioInfo { open }
     }
 
-    /// The command with the pack's opener.
+    /// The command with the product's opener (the kit's USB opener with the pack's USB declaration).
     pub const fn system() -> RadioInfo {
         RadioInfo::with_opener(system_open)
     }
@@ -88,6 +89,26 @@ fn failed(call: &mut Call, error: &DriverError) -> u8 {
         let _ = writeln!(call.err, "error: {error}");
     }
     exit_of_code(error.code())
+}
+
+/// The help on a bare call (`product-cli` H13.31): when `args` hold only the program name, run the kit with the program
+/// name and `--help` and return the exit code. Any other call gives none, so the kit's own `main` handles it. This
+/// bridge goes when the kit offers a help on a bare call to a product.
+pub fn bare_call_help(
+    product: &Product,
+    args: &[String],
+    out: &mut dyn std::io::Write,
+    err: &mut dyn std::io::Write,
+) -> Option<u8> {
+    match args {
+        [program] => Some(rigpack_cli::run(
+            product,
+            &[program.clone(), "--help".to_string()],
+            out,
+            err,
+        )),
+        _ => None,
+    }
 }
 
 /// Run the identify with `opener` and `clock` and report the result.
