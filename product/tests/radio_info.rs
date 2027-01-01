@@ -718,3 +718,67 @@ fn an_error_without_a_user_message_keeps_its_output() {
     let value: Value = serde_json::from_str(&json.out).unwrap();
     assert!(value.get("detail").is_none(), "{}", json.out);
 }
+
+// REQ-1
+#[test]
+fn a_bare_call_prints_the_help_and_opens_no_device() {
+    let fake = FakeUsb::new();
+    fake.plug(VENDOR, FIRST, 512);
+    FAKE.with(|f| *f.borrow_mut() = Some(fake.clone()));
+    let help = go(&FAKE_PRODUCT, &["--help"]);
+    let args = vec!["hydra".to_owned()];
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = hydra_cli::bare_call_help(&FAKE_PRODUCT, &args, &mut out, &mut err);
+    assert_eq!(code, Some(0));
+    assert_eq!(String::from_utf8(out).unwrap(), help.out);
+    assert!(err.is_empty());
+    assert!(fake.outs().is_empty());
+    // Every other call is left to the kit.
+    for other in [vec!["hydra", "--json"], vec!["hydra", "no-such-command"]] {
+        let args: Vec<String> = other.iter().map(|s| (*s).to_owned()).collect();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(
+            hydra_cli::bare_call_help(&FAKE_PRODUCT, &args, &mut out, &mut err),
+            None
+        );
+    }
+}
+
+// REQ-2
+#[test]
+fn an_unknown_command_and_a_call_with_only_an_option_stay_usage_errors() {
+    let unknown = go(&PRODUCT, &["no-such-command"]);
+    assert_eq!(unknown.code, 2);
+    assert!(unknown.out.is_empty());
+    let only_option = go(&PRODUCT, &["--json"]);
+    assert_eq!(only_option.code, 2);
+}
+
+// REQ-3
+#[test]
+fn several_radios_give_the_message_and_keep_the_kits_text_code_and_exit() {
+    let message = "Several supported Hytera radios are connected. Connect only one radio and try again. Nothing was read.";
+    let fake = FakeUsb::new();
+    fake.plug(VENDOR, FIRST, 512);
+    fake.plug(VENDOR, FIRST, 512);
+    FAKE.with(|f| *f.borrow_mut() = Some(fake.clone()));
+    let text = go(&FAKE_PRODUCT, &["radio-info"]);
+    assert!(text.out.is_empty());
+    let lines: Vec<&str> = text.err.lines().collect();
+    assert_eq!(lines[0], format!("error: {message}"));
+    assert!(
+        lines[1].starts_with("detail: io: device-ambiguous:"),
+        "{}",
+        text.err
+    );
+    let json = go(&FAKE_PRODUCT, &["--json", "radio-info"]);
+    let value: Value = serde_json::from_str(&json.out).unwrap();
+    assert_eq!(value["message"], message);
+    assert!(value["detail"]
+        .as_str()
+        .unwrap()
+        .contains("device-ambiguous:"));
+    assert_eq!(json.code, exit_of_code(value["code"].as_str().unwrap()));
+    assert_eq!(text.code, json.code);
+    assert!(fake.outs().is_empty());
+}

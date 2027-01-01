@@ -3,5 +3,14 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    rigpack_cli::main(&hydra_cli::PRODUCT)
+    let args: Vec<String> = std::env::args().collect();
+    match hydra_cli::bare_call_help(
+        &hydra_cli::PRODUCT,
+        &args,
+        &mut std::io::stdout(),
+        &mut std::io::stderr().lock(),
+    ) {
+        Some(code) => ExitCode::from(code),
+        None => rigpack_cli::main(&hydra_cli::PRODUCT),
+    }
 }
