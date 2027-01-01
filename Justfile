@@ -28,3 +28,7 @@ ci:
 spec-validate:
     just spec validate --all --strict --no-interactive
     just spec validate --archived --no-interactive
+
+[doc("Write THIRD-PARTY-NOTICES.txt again (run it when Cargo.lock changes)")]
+notices:
+    python3 -B tools/notices.py

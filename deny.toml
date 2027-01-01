@@ -1,0 +1,58 @@
+# Dependency rules for `cargo deny check` (tools/ci.sh runs it at the version pinned there; the release gate too).
+# The licence list comes from the licences that the dependencies of this workspace declare. It does not start
+# from the file of the kit.
+
+[graph]
+# The three release targets. Crates that only other targets need are not checked.
+targets = [
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+]
+
+[advisories]
+# A crate with a known vulnerability, an unmaintained crate, an unsound crate or a yanked version is refused.
+# No advisory is ignored.
+version = 2
+yanked = "deny"
+unmaintained = "all"
+unsound = "all"
+ignore = []
+
+[licenses]
+version = 2
+# Only the licences that the dependency set needs. An OR expression passes when one side is allowed.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+    "0BSD",
+    # Exception: the crate serialport (USB serial access, used through the kit) declares only this weak,
+    # file-level copyleft licence. It is linked unmodified. The owner confirms it in the pull request.
+    "MPL-2.0",
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+# The unpublished crates of this workspace (`publish = false`) are not checked as third-party crates.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# The workspace's own crates use path dependencies, which this rule does not treat as wildcards.
+allow-wildcard-paths = true
+highlight = "all"
+deny = []
+skip = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# The kit, the only git source.
+allow-git = ["https://github.com/oe1ebg/rigpack"]

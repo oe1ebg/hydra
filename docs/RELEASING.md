@@ -41,6 +41,8 @@ because homebrew-core has another program as `hydra`. The command, the archives 
    - the dist plan: `dist plan --tag` must list exactly the three archives `hydra-<target>.tar.xz` and the
      installer `hydra-radio.rb`, for the pushed tag (`tools/check_dist_plan.py`);
    - the dist profile: `cargo build --profile dist --locked` builds the program once;
+   - the dependencies: the pinned `cargo-deny` check (`cargo deny --locked check`, rules in `deny.toml`); each archive
+     holds `THIRD-PARTY-NOTICES.txt`, which you regenerate with `just notices` when `Cargo.lock` changes;
    - `tools/ci.sh`.
 
    The build, formula-build and draft-release jobs check out exactly the commit of the push event.

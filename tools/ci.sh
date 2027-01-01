@@ -50,6 +50,28 @@ step "dist plan"
 if command -v dist >/dev/null; then dist plan --output-format=json | python3 -B tools/check_dist_plan.py
 else echo "   (skipped: dist not installed)"; fi
 
+step "dependencies and notices"
+# One block for the dependency rules, the licence notices and the archive check. The cargo-deny version is pinned here:
+# the release gate installs this version (tools/check_release_workflow.py compares the two). Without cargo-deny the
+# deny check is skipped with a note. With another version it runs and warns. The notices check is never skipped.
+DENY_VERSION="0.20.2"
+python3 -B tools/test_notices.py
+python3 -B tools/test_check_dist_plan.py
+python3 -B tools/notices.py --output "$scratch/THIRD-PARTY-NOTICES.txt"
+if ! cmp -s THIRD-PARTY-NOTICES.txt "$scratch/THIRD-PARTY-NOTICES.txt"; then
+  diff -u THIRD-PARTY-NOTICES.txt "$scratch/THIRD-PARTY-NOTICES.txt" | head -n 20 || true
+  echo "THIRD-PARTY-NOTICES.txt is out of date. Regenerate it with: just notices" >&2
+  exit 1
+fi
+python3 -B tools/notices.py --covers THIRD-PARTY-NOTICES.txt
+if cargo deny --version >/dev/null 2>&1; then
+  deny_found="$(cargo deny --version | awk '{print $2}')"
+  if [ "$deny_found" != "$DENY_VERSION" ]; then
+    echo "   (warning: cargo-deny $deny_found is installed, $DENY_VERSION is pinned; running the check anyway)"
+  fi
+  cargo deny --locked check
+else echo "   (skipped: cargo-deny not installed; the pinned version is $DENY_VERSION)"; fi
+
 step "rust"
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings

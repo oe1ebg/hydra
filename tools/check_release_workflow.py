@@ -51,6 +51,9 @@ CI_RE = r"(?:\./)?tools/ci\.sh"
 VERIFY_RE = r'\.github/scripts/verify-release-tag\.sh "\$TAG"(?: \.github/allowed_signers)?'
 PLAN_RE = (r'set -euo pipefail\n'
            r'dist plan --tag "\$TAG" --output-format=json \| python3 tools/check_dist_plan\.py --tag "\$TAG"')
+DENY_RE = r"cargo deny(?: --locked)? check"
+DENY_PIN_RE = re.compile(r'^DENY_VERSION="(\d+\.\d+\.\d+)"\s*$', re.M)
+DENY_INSTALL_RE = re.compile(r"cargo install\b[^\n]*\bcargo-deny\b[^\n]*")
 PROFILE_RE = r"cargo build --profile dist --locked"
 DEFAULT_REF_RE = r"^\s+DEFAULT_REF:\s*refs/remotes/origin/\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}\s*$"
 ASSET_QUERY_RE = re.compile(
@@ -426,6 +429,7 @@ def check_gate(fname, jobs, errors):
     if verify is not None and not any(re.match(DEFAULT_REF_RE, l) for l in verify["env"]):
         errors.append(f"{fname}: the gate's tag verification does not set DEFAULT_REF to the fetched default branch")
     find_step(fname, steps, PLAN_RE, "the gate does not run the dist plan check", errors)
+    find_step(fname, steps, DENY_RE, "the gate has no step whose only command is `cargo deny check`", errors)
     find_step(fname, steps, PROFILE_RE, "the gate does not build with the dist profile", errors)
 
 
@@ -646,6 +650,33 @@ def check_dist_config(root, errors):
     return m.group(1) if m else None
 
 
+def check_deny_pin(root, release, errors):
+    """The gate installs cargo-deny before tools/ci.sh, at the version that tools/ci.sh pins."""
+    ci = root / "tools" / "ci.sh"
+    pin = DENY_PIN_RE.search(ci.read_text()) if ci.is_file() else None
+    if not pin:
+        errors.append('tools/ci.sh: no cargo-deny pin of the form DENY_VERSION="X.Y.Z"')
+        return
+    if not release.is_file():
+        return
+    lines = code_lines(release.read_text())
+    jobs = split_jobs(top_blocks(lines).get("jobs", []))
+    steps = parse_steps(jobs.get("gate", []))
+    install = [i for i, s in enumerate(steps) if s["run"] and DENY_INSTALL_RE.search(s["run"])]
+    if not install:
+        errors.append("release.yml: the gate does not install cargo-deny with `cargo install --locked --version`")
+        return
+    ci_steps = [i for i, s in enumerate(steps) if s["run"] is not None and re.fullmatch(CI_RE, s["run"].strip())]
+    if ci_steps and install[0] > ci_steps[0]:
+        errors.append("release.yml: the gate installs cargo-deny after it runs tools/ci.sh")
+    command = DENY_INSTALL_RE.search(steps[install[0]]["run"]).group(0)
+    version = re.search(r"--version[ =](\S+)", command)
+    if "--locked" not in command or not version:
+        errors.append("release.yml: the gate must install cargo-deny with `--locked` and `--version`")
+    elif version.group(1) != pin.group(1):
+        errors.append(f"release.yml installs cargo-deny {version.group(1)}, but tools/ci.sh pins {pin.group(1)}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
@@ -663,6 +694,7 @@ def main(argv=None):
             errors.append(f"{path.name}: not found in {folder}")
         else:
             check_workflow_file(path, kind, errors)
+    check_deny_pin(root, release, errors)
     if release.is_file() and version:
         text = release.read_text()
         if f'DIST_VERSION: "{version}"' not in text:
