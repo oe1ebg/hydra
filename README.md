@@ -20,7 +20,7 @@ macOS and Linux, on ARM (aarch64) and on Intel (x86_64).
 Homebrew:
 
 ```sh
-brew install <tap>/hydra-radio
+brew install oe1ebg/tap/hydra-radio
 ```
 
 Archive: download the archive for your system and `SHA256SUMS` from the release page, then check the archive. The
