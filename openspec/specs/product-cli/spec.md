@@ -23,13 +23,9 @@ Tests: `help_and_version_work_without_a_radio`, `the_help_lists_the_four_command
 - **THEN** the help lists radio-info, show, radio-read and udev-rule, the version prints the name and the version, and both exit with 0
 
 ### Requirement: H13.2 Command
-The program SHALL add the read-only subcommand `radio-info` as a kit extension. It SHALL take no argument except the kit's global `--json`, SHALL call the pack's identify function with the kit's opener (built from the pack's USB declaration) and SHALL NOT be offered over MCP.
+The program SHALL add the read-only subcommand `radio-info` as a kit extension. It SHALL take no argument except the kit's global `--json`, SHALL call the pack's identify function with the pack's opener and SHALL NOT be offered over MCP. The kit reserves the name `identify`, and the built-in identify cannot show the family or the status.
 
 Tests: `radio_info_takes_no_argument_and_a_usage_error_is_exit_2`, `radio_info_is_not_offered_over_mcp`, `radio_info_shows_the_identity_as_four_lines`
-
-#### Scenario: Name
-- **WHEN** the command is named
-- **THEN** it is `radio-info`, because the kit reserves the name `identify` and the built-in identify cannot show the family or the status
 
 #### Scenario: Usage error
 - **WHEN** `radio-info` gets an extra argument or option

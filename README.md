@@ -115,6 +115,16 @@ A file over 64 MiB, a folder and a named pipe are refused with exit code 1.
 
 `hydra --help` lists the commands.
 
+## Web app
+
+The page is on the GitHub Pages site of this repository. Choose a codeplug file or an image that
+`hydra radio-read` saved. The page shows the file facts, the layout and the findings of the file, in the shared view
+only: names, numbers and contacts are left out, hidden values stay hidden, and unknown bytes show their place and length.
+It shows no decoded table.
+
+The file stays in your browser: the page sends it nowhere. The page does not connect to a radio and has no function
+that writes. It is built from `web/app` (`just web-build`) and deployed by the Pages workflow on a push to `main`.
+
 ## Linux
 
 On Linux, your user needs access to the USB device of the radio. A device permission rule gives it. The rule gives
