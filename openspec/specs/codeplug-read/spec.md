@@ -40,7 +40,8 @@ Debian 13.
 - Ctrl-C during the read: the leave frame was answered, no file stayed and the radio worked without a restart (HP785
   on macOS only). Ctrl-C on the second model is not tested.
 - No offset 9 warning appeared (HP785 on macOS, HM785 on Linux).
-- Access without rights to the USB device is not tested on Linux.
+- Access without rights to the USB device on Linux: `radio-info` ends with the permission message (HM785). `radio-read`
+  without rights is not tested.
 
 ## Requirements
 

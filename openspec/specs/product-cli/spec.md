@@ -409,7 +409,7 @@ Tests: `the_product_source_holds_the_rule_only_through_the_embed`, `the_dist_con
 
 #### Scenario: Archive
 - **WHEN** the dist plan is checked
-- **THEN** the check fails for a plan in which an archive does not list the file as an asset, and passes when all four archives list it
+- **THEN** the check fails for a plan in which an archive does not list the file as an asset, and passes when all three archives list it
 
 ### Requirement: H13.29 What the rule matches
 Each line of the rule SHALL match a USB device by vendor id and product id and SHALL add the tag `uaccess`. There SHALL be one line for each product id of the pack's USB declaration, and no other id. The rule SHALL hold no group, MODE, OWNER or RUN key.
@@ -432,4 +432,4 @@ Tests: `the_readme_has_the_linux_steps_in_order`
 #### Scenario: Steps
 - **WHEN** the README is read
 - **THEN** the steps are in this order: print the rule with `hydra udev-rule` or copy the file from the archive, put it into `/etc/udev/rules.d/` with the same file name, run `sudo udevadm control --reload-rules`, run `sudo udevadm trigger` or connect the radio again, and check with `hydra radio-info`
-- **AND** it says that the user must keep the file name, that the rule gives access to the user at the seat with no group and no root for hydra, and that it is not tested yet on Linux with a radio
+- **AND** it says that the user must keep the file name, that the rule gives access to the user at the seat with no group and no root for hydra, and that it is tested on Linux (Debian 13, x86_64) with one HM785, product id 0x0A11, and not tested with product id 0x0A12 (source kind: radio)
