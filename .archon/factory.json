@@ -46,8 +46,7 @@
     "HYDRA_DENY_LIST"
   ],
   "leak_allow_literals": [
-    "oe1ebg/rigpack",
-    "oe1ebg.github.io"
+    "oe1ebg/rigpack"
   ],
   "ci_checks": false,
   "oracles": [
