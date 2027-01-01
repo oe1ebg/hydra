@@ -15,7 +15,7 @@ TARGETS = [
     "x86_64-unknown-linux-gnu",
 ]
 ARCHIVES = sorted(f"hydra-{t}.tar.xz" for t in TARGETS)
-INSTALLERS = ["hydra.rb"]
+INSTALLERS = ["hydra-radio.rb"]
 RULE_FILE = "70-hydra.rules"
 
 

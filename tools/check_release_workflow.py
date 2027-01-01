@@ -2,7 +2,7 @@
 """Checks the structure of the release workflow files and of the dist configuration.
 
 The files are `release.yml` (the build, on version tags) and `formula.yml` (the formula job, on release
-published). They are read from `.github/workflows/`, or from `release-staging/` while they are staged there.
+published). They are read from `.github/workflows/`.
 The check reads the text with the Python standard library only: it needs no YAML package.
 
 Usage: check_release_workflow.py [--root DIR] [--workflows DIR]
@@ -546,7 +546,7 @@ def check_formula(fname, text, jobs, errors):
             errors.append(f"{fname}: the push step does not read the tap secret from its env")
         if push["if"] is None or not re.fullmatch(PUSH_CONDITION_RE, push["if"]):
             errors.append(f"{fname}: the push step needs the condition `if: steps.check.outputs.go == 'true'`")
-    if "hydra.rb" not in text:
+    if "hydra-radio.rb" not in text:
         errors.append(f"{fname}: the formula asset is not checked")
     check = []
     for lines in jobs.values():
@@ -562,8 +562,8 @@ def check_formula(fname, text, jobs, errors):
         errors.append(f"{fname}: the check step does not stop for a prerelease")
     if not re.search(r"is not a version tag", run):
         errors.append(f"{fname}: no stop with a reason for a tag that is not a version tag")
-    if not re.search(r"grep -qx 'hydra\.rb'", run):
-        errors.append(f"{fname}: the check step does not look for the hydra.rb asset")
+    if not re.search(r"grep -qx 'hydra-radio\.rb'", run):
+        errors.append(f"{fname}: the check step does not look for the hydra-radio.rb asset")
     for l in run.splitlines():
         if "gh release view" in l and not ASSET_QUERY_RE.match(l):
             errors.append(f"{fname}: a failed query of the release assets must end the step with an error: "
@@ -627,6 +627,8 @@ def check_dist_config(root, errors):
     inst = re.search(r"^installers\s*=\s*\[(.*?)\]", text, re.M | re.S)
     if not inst or re.findall(r'"([^"]+)"', inst.group(1)) != ["homebrew"]:
         errors.append('dist-workspace.toml: installers must be exactly ["homebrew"]')
+    if not re.search(r'^formula\s*=\s*"hydra-radio"', text, re.M):
+        errors.append('dist-workspace.toml: formula must be "hydra-radio", the name that the workflows use')
     if not re.search(r'^checksum\s*=\s*"sha256"', text, re.M):
         errors.append('dist-workspace.toml: checksum must be "sha256"')
     if not re.search(r"^github-attestations\s*=\s*true", text, re.M):
@@ -646,15 +648,6 @@ def check_dist_config(root, errors):
     return m.group(1) if m else None
 
 
-def find_workflows(root, workflows):
-    if workflows:
-        return Path(workflows)
-    live = root / ".github" / "workflows"
-    if live.is_dir() and any(live.glob("*.yml")):
-        return live
-    return root / "release-staging"
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
@@ -664,7 +657,7 @@ def main(argv=None):
     errors = []
     version = check_dist_config(root, errors)
     check_cargo_profile(root, errors)
-    folder = find_workflows(root, args.workflows)
+    folder = Path(args.workflows) if args.workflows else root / ".github" / "workflows"
     release = folder / "release.yml"
     formula = folder / "formula.yml"
     for path, kind in ((release, "release"), (formula, "formula")):

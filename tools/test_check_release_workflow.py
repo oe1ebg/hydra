@@ -17,13 +17,9 @@ import check_dist_plan as cdp  # noqa: E402
 import check_release_workflow as crw  # noqa: E402
 
 VERIFY = ROOT / ".github" / "scripts" / "verify-release-tag.sh"
+WORKFLOWS = ROOT / ".github" / "workflows"
 SHA = "d23441a48e516b6c34aea4fa41551a30e30af803"
 DEFAULT_REF = "refs/remotes/origin/main"
-
-
-def workflow_dir():
-    """The folder that holds the committed workflow files."""
-    return crw.find_workflows(ROOT, None)
 
 
 CI_STEP = "      - name: Run tools/ci.sh\n        run: tools/ci.sh\n"
@@ -49,10 +45,10 @@ class CheckerTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         for name in ("dist-workspace.toml", "Cargo.toml"):
             shutil.copy(ROOT / name, self.tmp / name)
-        self.wf = self.tmp / "release-staging"
-        self.wf.mkdir()
+        self.wf = self.tmp / ".github" / "workflows"
+        self.wf.mkdir(parents=True)
         for name in ("release.yml", "formula.yml"):
-            shutil.copy(workflow_dir() / name, self.wf / name)
+            shutil.copy(WORKFLOWS / name, self.wf / name)
 
     def edit(self, name, old, new, count=1):
         path = self.wf / name
@@ -301,8 +297,8 @@ class CheckerTest(unittest.TestCase):
         self.assertFails("is not in the form")
 
     def test_other_secret_in_a_step(self):
-        self.edit("release.yml", "          name: formula\n          path: target/distrib/hydra.rb\n",
-                  "          name: formula\n          path: target/distrib/hydra.rb\n          token: ${{ secrets.OTHER }}\n")
+        self.edit("release.yml", "          name: formula\n          path: target/distrib/hydra-radio.rb\n",
+                  "          name: formula\n          path: target/distrib/hydra-radio.rb\n          token: ${{ secrets.OTHER }}\n")
         self.assertFails("outside the step")
 
     def test_draft_release_runs_no_dist_and_no_installer(self):
@@ -449,6 +445,8 @@ class CheckerTest(unittest.TestCase):
         self.assertFails("targets must be exactly")
         path.write_text(text.replace('installers = ["homebrew"]', 'installers = ["shell", "homebrew"]'))
         self.assertFails("installers")
+        path.write_text(text.replace('formula = "hydra-radio"\n', ""))
+        self.assertFails('formula must be "hydra-radio"')
 
     def test_dist_config_short_action_sha(self):
         path = self.tmp / "dist-workspace.toml"
@@ -480,13 +478,6 @@ class CheckerTest(unittest.TestCase):
         self.assertIn('DIST_VERSION must be 0.99.0', err)
         self.edit("release.yml", 'DIST_VERSION: "0.34.0"', 'DIST_VERSION: "0.99.0"')
         self.assertEqual(main()[0], 0)
-
-    def test_staged_folder_is_used(self):
-        root = self.tmp
-        self.assertEqual(crw.find_workflows(root, None), root / "release-staging")
-        (root / ".github" / "workflows").mkdir(parents=True)
-        shutil.copy(self.wf / "release.yml", root / ".github" / "workflows" / "release.yml")
-        self.assertEqual(crw.find_workflows(root, None), root / ".github" / "workflows")
 
     # --- publishing, tags, notarisation
     def test_publishing_calls_in_every_spelling(self):
@@ -547,12 +538,12 @@ class CheckerTest(unittest.TestCase):
         self.assertFails("not a version tag")
 
     def test_formula_checks_the_asset(self):
-        self.edit("formula.yml", "grep -qx 'hydra.rb'", "grep -qx 'other.rb'")
-        self.assertFails("hydra.rb asset")
+        self.edit("formula.yml", "grep -qx 'hydra-radio.rb'", "grep -qx 'other.rb'")
+        self.assertFails("hydra-radio.rb asset")
 
     def test_failed_release_query_must_fail_the_job(self):
         forms = [
-            "            if ! gh release view \"$TAG\" --json assets --jq '.assets[].name' | grep -qx 'hydra.rb'; then\n"
+            "            if ! gh release view \"$TAG\" --json assets --jq '.assets[].name' | grep -qx 'hydra-radio.rb'; then\n"
             "              assets=\n",
             "            assets=\"$(gh release view \"$TAG\" --json assets --jq '.assets[].name')\" || true\n",
             "            assets=\"$(gh release view \"$TAG\" --json assets --jq '.assets[].name')\"\n",
@@ -592,7 +583,7 @@ class FormulaCheckStepTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="hydra-formula."))
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        text = (workflow_dir() / "formula.yml").read_text()
+        text = (WORKFLOWS / "formula.yml").read_text()
         lines = crw.code_lines(text)
         jobs = crw.split_jobs(crw.top_blocks(lines)["jobs"])
         steps = [s for job in jobs.values() for s in crw.parse_steps(job) if any("id: check" in l for l in s["raw"])]
@@ -605,7 +596,7 @@ class FormulaCheckStepTest(unittest.TestCase):
         gh.chmod(0o755)
         self.bindir = bindir
 
-    def run_step(self, tag, assets="hydra.rb", prerelease="false", fail=False):
+    def run_step(self, tag, assets="hydra-radio.rb", prerelease="false", fail=False):
         out, summary = self.tmp / "output", self.tmp / "summary"
         out.write_text("")
         summary.write_text("")
@@ -620,9 +611,9 @@ class FormulaCheckStepTest(unittest.TestCase):
         self.assertEqual((r.returncode, out), (0, "go=true"), r.stderr)
 
     def test_release_without_the_asset(self):
-        r, out, summary = self.run_step("v1.0.0", assets="other.rb hydra.rb.sha256")
+        r, out, summary = self.run_step("v1.0.0", assets="other.rb hydra-radio.rb.sha256")
         self.assertEqual((r.returncode, out), (0, "go=false"), r.stderr)
-        self.assertIn("no hydra.rb asset", summary)
+        self.assertIn("no hydra-radio.rb asset", summary)
 
     def test_tag_that_is_not_a_version(self):
         r, out, summary = self.run_step("nightly")
@@ -645,7 +636,7 @@ class FormulaCheckStepTest(unittest.TestCase):
 
 class DistPlanTest(unittest.TestCase):
     @staticmethod
-    def plan(archives=None, installers=("hydra.rb",), tag="v1.0.0", extra=()):
+    def plan(archives=None, installers=("hydra-radio.rb",), tag="v1.0.0", extra=()):
         archives = [f"hydra-{t}.tar.xz" for t in cdp.TARGETS] if archives is None else archives
         assets = [{"name": "hydra", "kind": "executable"}, {"name": cdp.RULE_FILE, "kind": "unknown"}]
         artifacts = {n: {"kind": "executable-zip", "assets": assets} for n in archives}
@@ -675,7 +666,7 @@ class DistPlanTest(unittest.TestCase):
         code, err = self.run_main(json.dumps(self.plan(archives=archives)))
         self.assertEqual(code, 1)
         self.assertIn("windows", err)
-        code, err = self.run_main(json.dumps(self.plan(installers=("hydra.rb", "hydra-installer.sh"))))
+        code, err = self.run_main(json.dumps(self.plan(installers=("hydra-radio.rb", "hydra-installer.sh"))))
         self.assertEqual(code, 1)
         self.assertIn("hydra-installer.sh", err)
 
@@ -693,7 +684,7 @@ class DistPlanTest(unittest.TestCase):
     def test_missing_formula(self):
         code, err = self.run_main(json.dumps(self.plan(installers=())))
         self.assertEqual(code, 1)
-        self.assertIn("hydra.rb", err)
+        self.assertIn("hydra-radio.rb", err)
 
     def test_other_tag(self):
         code, err = self.run_main(json.dumps(self.plan(tag="v2.0.0")), "--tag", "v1.0.0")

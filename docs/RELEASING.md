@@ -3,32 +3,24 @@
 A release is a signed version tag. The workflow builds on the tag and makes a **draft** release. The owner checks
 the draft and publishes it. The workflow never creates, moves, signs or deletes a tag, and it never publishes.
 
-The workflow files are `release.yml` (build and draft) and `formula.yml` (Homebrew formula). They are under
-`.github/workflows/`, or in `release-staging/` until the owner moves them. `tools/check_release_workflow.py` checks
-their structure in `tools/ci.sh`; it reads the folder that has them.
+The workflow files in `.github/workflows/` are `release.yml` (build and draft) and `formula.yml` (Homebrew formula).
+`tools/check_release_workflow.py` checks their structure in `tools/ci.sh`. The Homebrew formula is named `hydra-radio`,
+because homebrew-core has another program as `hydra`. The command, the archives and the package are named `hydra`.
 
 ## One-time set-up
 
-1. **Public signing key.** Add the owner's public SSH signing key to `.github/allowed_signers` on the default branch,
-   in allowed-signers format (see `ssh-keygen(1)`, section ALLOWED SIGNERS). One line for each key:
+1. **Public signing key.** The owner's public SSH signing key is in `.github/allowed_signers`, in allowed-signers
+   format (see `ssh-keygen(1)`, section ALLOWED SIGNERS). To change the key, edit the file. One line for each key:
 
    Write one word as the principal, then `namespaces="git"`, then the first two fields of the `.pub` file, unchanged. A hardware key works; the first field of its `.pub` file starts with `sk-`. Add only the key that signs releases: the gate accepts every key in this file.
 
    The gate reads the file from the default
    branch, never from the tag. **While the file is missing or empty on the default branch, the gate stops every
-   tag** and no build runs. The file is not part of the change that added the workflow: the owner adds it.
-2. **Tap secret.** Create the repository secret `HOMEBREW_TAP_TOKEN`: a token with write access to the tap
-   repository, and the repository variable `HOMEBREW_TAP_REPO`: the tap as `owner/name`. Only the formula job reads it. While the secret is missing, only the formula job fails.
-3. **Workflow files.** They are staged in `release-staging/`. Move them to `.github/workflows/`:
-
-   ```sh
-   mkdir -p .github/workflows
-   git mv release-staging/release.yml .github/workflows/release.yml
-   git mv release-staging/formula.yml .github/workflows/formula.yml
-   ```
-
-   Then `release-staging/` is empty and can go. `tools/check_release_workflow.py` then reads the live folder.
-4. **Git signing.** Git signs tags with SSH: `git config gpg.format ssh` and `git config user.signingkey <key file>`.
+   tag** and no build runs.
+2. **Tap secret.** The owner creates the repository secret `HOMEBREW_TAP_TOKEN`: a fine-grained token for the
+   tap repository only, with the permission Contents: read and write. Only the formula job reads it. While the secret
+   is missing, only the formula job fails. The repository variable `HOMEBREW_TAP_REPO` names the tap and is set.
+3. **Git signing.** Git signs tags with SSH: `git config gpg.format ssh` and `git config user.signingkey <key file>`.
 
 ## Steps for each release
 
@@ -47,20 +39,23 @@ their structure in `tools/ci.sh`; it reads the folder that has them.
      of the tag is the commit of the push event (`GITHUB_SHA`); that commit is merged into the default branch
      (`.github/scripts/verify-release-tag.sh`);
    - the dist plan: `dist plan --tag` must list exactly the four archives `hydra-<target>.tar.xz` and the
-     installer `hydra.rb`, for the pushed tag (`tools/check_dist_plan.py`);
+     installer `hydra-radio.rb`, for the pushed tag (`tools/check_dist_plan.py`);
    - the dist profile: `cargo build --profile dist --locked` builds the program once;
    - `tools/ci.sh`.
 
    The build, formula-build and draft-release jobs check out exactly the commit of the push event.
-   The `formula-build` job builds `hydra.rb` with read access only and passes it on as an artifact. The
+   The `formula-build` job builds `hydra-radio.rb` with read access only and passes it on as an artifact. The
    `draft-release` job runs no dist and no installer; only its step "Create the draft release" has a token.
 4. Check the draft release. It has four archives (aarch64 and x86_64, macOS and Linux), `SHA256SUMS` and
-   `hydra.rb`. Download them and run `sha256sum -c SHA256SUMS`.
-5. Publish the draft. This starts the `Formula` workflow, which pushes `hydra.rb` to the tap. Only a stable release
+   `hydra-radio.rb`. Download them and run `sha256sum -c SHA256SUMS`.
+5. Publish the draft. This starts the `Formula` workflow, which pushes `hydra-radio.rb` to the tap. Only a stable release
    updates the formula: a release marked as a prerelease, or a tag with a part after the patch number (for example
    `v1.0.0-rc.1`), does not. The workflow writes a note in its job summary.
 
 The attestation job skips the attestation with a note in its job summary while the repository is private.
+
+**After a faulty release**, publish a new version. Never change a published release or its tag. A prerelease keeps its
+prerelease mark: if you remove the mark later, the `Formula` workflow does not start and the formula stays old.
 
 A second run of the workflow for the same tag makes a second draft release. The owner deletes the extra draft.
 
@@ -112,5 +107,5 @@ The checks above read text and synthetic data. Only the first tag shows:
 - that the four runner labels exist and start;
 - that the JSON output of `dist plan` has the shape that `tools/check_dist_plan.py` reads;
 - that the build with the dist profile works on each of the four runners;
-- that the draft release has the four archives, `SHA256SUMS` and `hydra.rb`, and stays a draft;
+- that the draft release has the four archives, `SHA256SUMS` and `hydra-radio.rb`, and stays a draft;
 - that the formula push to the tap works after the owner publishes.
