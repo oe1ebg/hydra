@@ -77,4 +77,5 @@ from them, or anything from the oracle. Test data is synthetic and generated.
 
 - Conventional Commits. The owner merges; no agent merges or enables auto-merge.
 - In an interactive session: ask before you commit, push or open a PR. Never bypass hooks with `--no-verify`.
-- The repository is private. Nothing is published without the owner's explicit go.
+- The repository is public: issues, pull requests and commits are for everyone to read. Put no session link and no private
+  data in them. No release is published without the owner's explicit go.

@@ -6,7 +6,7 @@ rigpack supplies the radio-neutral layers: field codec, lossless documents, chec
 the safety gate, transports, bindings, CLI, MCP server and UI. hydra supplies the Hytera facts and the
 Hytera-specific code as rigpack packs.
 
-Status: started 2026-12-11. The first goal is one read of a real radio through the kit (rigpack SPEC, goal G4).
+Status: early, started 2026-12-11. hydra reads the codeplug of two tested models and shows it. It writes to no radio.
 The specifications are in `openspec/`, managed with [OpenSpec](https://github.com/Fission-AI/OpenSpec);
 `openspec/project.md` lists the planned capabilities. `just` lists the commands and `just ci` runs every check.
 
@@ -69,9 +69,7 @@ It never overwrites a file. A model that is tested with hydra needs no flag. A m
 is read only with `--allow-untested-model`. The packed stream is kept only with `--keep-packed`. The files can hold
 passwords, keys and the serial number: keep them private. Ctrl-C waits for the radio, then stops the read. After Ctrl-C,
 follow the message of the program: either "The radio can be used normally." or "Switch the radio off and on before you
-use it again." The command
-sends the ten read-only frames of the read allowlist and writes nothing to the radio. It needs the owner's go in each
-session with a real radio.
+use it again." The command sends the ten read-only frames of the read allowlist and writes nothing to the radio.
 
 ```sh
 cargo run -p hydra -- radio-read codeplug.img                         # a model that is tested with hydra
@@ -115,7 +113,7 @@ share only the output of `--shared`.
 
 A file over 64 MiB, a folder and a named pipe are refused with exit code 1.
 
-`hydra --help` lists the commands. A session with a real radio needs the owner's go.
+`hydra --help` lists the commands.
 
 ## Linux
 
