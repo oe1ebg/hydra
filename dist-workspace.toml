@@ -9,6 +9,8 @@ cargo-dist-version = "0.34.0"
 ci = "github"
 # The only installer is the Homebrew formula
 installers = ["homebrew"]
+# homebrew-core has another program as the formula `hydra`. The command and the archives keep the name `hydra`.
+formula = "hydra-radio"
 # Exactly these four targets
 targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
 # The formula is pushed by formula.yml, not by a dist publish job, so no tap is named here.

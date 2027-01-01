@@ -156,7 +156,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: formula
-          path: target/distrib/hydra.rb
+          path: target/distrib/hydra-radio.rb
           if-no-files-found: error
 
   # Makes the draft release with the four archives, the Homebrew formula and SHA256SUMS. It stays a draft.
@@ -188,7 +188,7 @@ jobs:
       - name: Collect the release files and write SHA256SUMS
         run: |
           mkdir release
-          cp target/distrib/hydra-*.tar.xz target/distrib/hydra.rb release/
+          cp target/distrib/hydra-*.tar.xz target/distrib/hydra-radio.rb release/
           cd release
           sha256sum hydra-*.tar.xz > SHA256SUMS
           test "$(wc -l < SHA256SUMS)" -eq 4
