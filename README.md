@@ -117,7 +117,8 @@ A file over 64 MiB, a folder and a named pipe are refused with exit code 1.
 
 ## Web app
 
-The page is on the GitHub Pages site of this repository. Choose a codeplug file or an image that
+The page is on the GitHub Pages site of this repository. Find its link in the About box of the repository on GitHub or
+under Deployments. Choose a codeplug file or an image that
 `hydra radio-read` saved. The page shows the file facts, the layout and the findings of the file, in the shared view
 only: names, numbers and contacts are left out, hidden values stay hidden, and unknown bytes show their place and length.
 It shows no decoded table.

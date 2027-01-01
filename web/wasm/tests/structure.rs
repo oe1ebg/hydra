@@ -19,6 +19,92 @@ fn table(manifest: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
+/// True when the text has the Pages host preceded by a subdomain label. The host is built from parts, so that this
+/// source does not match itself.
+fn has_pages_subdomain(text: &str) -> bool {
+    let host = format!("{}.{}", "github", "io");
+    let mut from = 0;
+    while let Some(i) = text[from..].find(&host) {
+        let at = from + i;
+        let before = &text.as_bytes()[..at];
+        if before.len() >= 2
+            && before[before.len() - 1] == b'.'
+            && (before[before.len() - 2].is_ascii_alphanumeric()
+                || before[before.len() - 2] == b'-')
+        {
+            return true;
+        }
+        from = at + host.len();
+    }
+    false
+}
+
+fn files_under(relative: &str, extensions: &[&str], out: &mut Vec<String>) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for entry in std::fs::read_dir(root.join(relative)).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name().into_string().unwrap();
+        if ["node_modules", "dist", "module", "target"].contains(&name.as_str()) {
+            continue;
+        }
+        let path = format!("{relative}/{name}");
+        if entry.file_type().unwrap().is_dir() {
+            files_under(&path, extensions, out);
+        } else if extensions.iter().any(|e| name.ends_with(e)) {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn the_pages_host_is_never_written_with_a_subdomain() {
+    let mut files: Vec<String> = [
+        "README.md",
+        ".github/workflows/pages.yml",
+        "openspec/specs/product-web/spec.md",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    // the pnpm lock file is left out on purpose: a dependency's homepage could match
+    files_under(
+        "web/app",
+        &[".ts", ".svelte", ".html", ".json", ".yaml", ".rs"],
+        &mut files,
+    );
+    files.retain(|f| !f.ends_with("pnpm-lock.yaml"));
+    files_under("web/wasm", &[".rs", ".toml"], &mut files);
+    files_under(
+        "tools",
+        &[
+            "check_web_build.py",
+            "test_check_web_build.py",
+            "check_pages_workflow.py",
+            "test_check_pages_workflow.py",
+        ],
+        &mut files,
+    );
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for entry in std::fs::read_dir(root.join("openspec/changes/archive")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if name.contains("product-web") {
+            files_under(
+                &format!("openspec/changes/archive/{name}"),
+                &[".md"],
+                &mut files,
+            );
+        }
+    }
+    assert!(files.len() > 15, "{files:?}");
+    for file in &files {
+        assert!(!has_pages_subdomain(&read(file)), "{file}");
+    }
+    assert!(has_pages_subdomain(&format!(
+        "https://x.{}.{}/",
+        "github", "io"
+    )));
+    assert!(!has_pages_subdomain("the github.io host"));
+}
+
 #[test]
 fn the_pack_has_no_usb_feature_in_its_dependencies_and_keeps_it_for_its_tests() {
     let manifest = read("packs/hytera/Cargo.toml");
@@ -114,6 +200,9 @@ fn the_readme_has_the_web_app_section() {
     let section = &readme[start..];
     let section = &section[..section[3..].find("\n## ").map_or(section.len(), |i| i + 3)];
     assert!(section.contains("GitHub Pages"));
+    assert!(section.contains("About"));
+    assert!(section.contains("Deployments"));
+    assert!(!has_pages_subdomain(section));
     assert!(section.contains("shared view"));
     assert!(section.contains("shows no decoded table"));
     assert!(section.contains("The file stays in your browser"));

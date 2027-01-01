@@ -225,13 +225,17 @@ Tests: `test_a_secret_fails`, `test_a_missing_environment_fails`, `test_extra_pe
 - **THEN** `tools/check_pages_workflow.py` fails
 
 ### Requirement: H14.24 README
-The README SHALL have a section "Web app" with the Pages address of the repository. It SHALL say that the page shows the shared view only, with no decoded table, that the file stays in the browser and that the page does not connect to a radio.
+The README SHALL have a section "Web app" that says the page is on the GitHub Pages site of this repository and where a reader finds its link: the About box of the repository and its Deployments. It SHALL write no Pages address. It SHALL say that the page shows the shared view only, with no decoded table, that the file stays in the browser and that the page does not connect to a radio.
 
-Tests: `the_readme_has_the_web_app_section`
+Tests: `the_readme_has_the_web_app_section`, `the_pages_host_is_never_written_with_a_subdomain`
 
 #### Scenario: Section
 - **WHEN** the README is read
-- **THEN** the section Web app has the address and the statements
+- **THEN** the section Web app names GitHub Pages, the About box and Deployments, has no Pages address and has the statements
+
+#### Scenario: No subdomain of the Pages host
+- **WHEN** the README, the Pages workflow, the web sources, the spec and its archived changes are scanned
+- **THEN** none holds the Pages host with a subdomain
 
 ### Requirement: H14.25 Second extension
 The vendor-file generator SHALL write one synthetic plain container under the second extension of vendor files, with the bytes of the plain valid container, and list it in the MANIFEST with the kind `plain`. `show` and the wasm function SHALL give the same object for it.
