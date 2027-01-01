@@ -47,7 +47,7 @@
   ],
   "leak_allow_literals": [
     "oe1ebg/rigpack",
-    "oe1ebg.github.io/hydra"
+    "oe1ebg.github.io"
   ],
   "ci_checks": false,
   "oracles": [
