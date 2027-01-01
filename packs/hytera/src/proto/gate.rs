@@ -56,7 +56,7 @@ const DENY_REASONS: &[(&str, &str)] = &[
     ("deny_no_start", "bytes without the start byte"),
     (
         "deny_enter_mode_1",
-        "enter mode 1 reads the password and counts against a lock",
+        "enter mode 1 reads with a password; a wrong one can count against a lock",
     ),
     ("deny_enter_mode_2", "enter modes 2 and 3 write"),
     ("deny_enter_mode_4", "enter mode 4 writes the flash"),

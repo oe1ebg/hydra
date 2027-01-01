@@ -639,7 +639,7 @@
      }
     ]
    },
-   "doc": "Deny: enter mode 1 reads the password and counts against a lock.",
+   "doc": "Deny: enter mode 1 reads with a password. A wrong password can count against a lock.",
    "evidence": "E",
    "source": [
     "radio",
