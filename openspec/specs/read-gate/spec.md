@@ -7,8 +7,9 @@ the approved entries, each pinned over the whole envelope. A named session bound
 entries with reasons are a second barrier behind the allowlist. The write set stays empty and no option opens the
 write path (safety rules S1, S2 and S5). The leave step is declared with the kit's `prepared_read` members.
 
-Source kind of the entries: "radio" (confirmed on two radios for product id 0x0A11, on one radio for 0x0A12). The
-owner approved the entries by name.
+Source kind of the read allowlist entries: "radio" (confirmed on two radios for product id 0x0A11, on one radio for
+0x0A12). The owner approved the entries by name. The source kinds of a deny entry support at least a part of it. Its
+description says what is a rule of hydra, a precaution or not confirmed.
 
 ## Requirements
 

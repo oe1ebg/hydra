@@ -60,7 +60,7 @@ const DENY_REASONS: &[(&str, &str)] = &[
     ),
     ("deny_enter_mode_2", "enter modes 2 and 3 write"),
     ("deny_enter_mode_4", "enter mode 4 writes the flash"),
-    ("deny_enter_mode_5", "enter mode 5 resets a log"),
+    ("deny_enter_mode_5", "enter mode 5 reads the reset log"),
     ("deny_enter_mode_6", "enter mode 6 is unknown"),
     ("deny_enter_mode_7", "enter mode 7 resets to the default"),
     ("deny_enter_mode_8", "enter modes 8 and 9 write"),
