@@ -38,3 +38,12 @@ web-build:
     pnpm --dir web/app run build:wasm
     pnpm --dir web/app install --frozen-lockfile
     pnpm --dir web/app run build
+
+[doc("Run the tests of the Pages workflow check and of the Pages scripts")]
+pages-test:
+    python3 -B tools/check_pages_workflow.py
+    python3 -B tools/test_check_pages_workflow.py
+    python3 -B tools/test_pages_plan.py
+    python3 -B tools/test_pages_publish.py
+    python3 -B tools/test_pages_comment.py
+    python3 -B tools/test_check_web_build.py

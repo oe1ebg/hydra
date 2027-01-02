@@ -19,6 +19,24 @@ DEVICE_APIS = "usb|serial|hid|bluetooth"
 # navigator.usb, navigator?.usb, navigator . usb, navigator?.["usb"], navigator["usb"], with or without spaces
 DEVICE_DOT_RE = re.compile(rf"\bnavigator\s*\??\s*\.\s*(?:{DEVICE_APIS})\b")
 DEVICE_BRACKET_RE = re.compile(rf"""\bnavigator\s*(?:\?\s*\.\s*)?\[\s*["'`](?:{DEVICE_APIS})["'`]\s*\]""")
+# Origin storage: localStorage, sessionStorage, indexedDB, document.cookie, the Cache API (caches) and a service worker
+# registration, in the dot form, the optional-chaining form and the bracket form. The bare words in a text pass.
+STORAGE_NAMES = "localStorage|sessionStorage|indexedDB|caches"
+STORAGE_DOT_RE = re.compile(rf"[\w$\])]\s*\??\s*\.\s*(?:{STORAGE_NAMES})\b")
+STORAGE_BRACKET_RE = re.compile(rf"""\[\s*["'`](?:{STORAGE_NAMES})["'`]\s*\]""")
+STORAGE_CALL_RE = re.compile(
+    r"\b(?:localStorage|sessionStorage)\s*\??\.\s*(?:getItem|setItem|removeItem|clear|key|length)\b"
+    r"|\bindexedDB\s*\??\.\s*(?:open|deleteDatabase|databases|cmp)\b"
+    r"|\bcaches\s*\??\.\s*(?:open|match|has|delete|keys)\b"
+)
+# a bare global name with a member or an index: localStorage['k'], localStorage.k = 1, indexedDB.k
+STORAGE_BARE_RE = re.compile(
+    rf"(?<![\w$.])(?:{STORAGE_NAMES})\s*(?:\[|\?\s*\.\s*[A-Za-z_$]|\.[A-Za-z_$])"
+)
+STORAGE_MEMBER_RE =re.compile(
+    r"\b(?:document\s*\??\s*\.\s*cookie|navigator\s*\??\s*\.\s*serviceWorker)\b"
+    r"""|\b(?:document\s*(?:\?\s*\.\s*)?\[\s*["'`]cookie|navigator\s*(?:\?\s*\.\s*)?\[\s*["'`]serviceWorker)["'`]\s*\]"""
+)
 CSP_META_RE = re.compile(r"<meta\b[^>]*http-equiv\s*=\s*[\"']Content-Security-Policy[\"'][^>]*>", re.I | re.S)
 CONTENT_RE = re.compile(r"""\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.S)
 ATTR_RE = re.compile(r"""\b(?:src|href|srcset|action|poster|data)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
@@ -102,6 +120,14 @@ def device_problems(name, text):
     return problems
 
 
+def storage_problems(name, text):
+    problems = []
+    for rx in (STORAGE_DOT_RE, STORAGE_BRACKET_RE, STORAGE_CALL_RE, STORAGE_BARE_RE, STORAGE_MEMBER_RE):
+        for m in rx.finditer(text):
+            problems.append(f"{name}: use of origin storage: {' '.join(m.group(0).split())}")
+    return problems
+
+
 def built_problems(dist):
     """Every problem of the built files under `dist`."""
     dist = Path(dist)
@@ -122,6 +148,7 @@ def built_problems(dist):
         else:
             text = path.read_text(encoding="utf-8", errors="replace")
         problems += device_problems(name, text)
+        problems += storage_problems(name, text)
         if path.suffix in (".html", ".htm"):
             problems += html_url_problems(name, text)
         elif path.suffix in (".js", ".mjs"):

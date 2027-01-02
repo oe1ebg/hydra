@@ -90,6 +90,40 @@ class BuiltTest(unittest.TestCase):
         self.write("assets/index.js", JS + '\nconst a="the usb and serial words", b="navigator";')
         self.assertEqual(self.problems(), [])
 
+    def test_each_form_of_origin_storage_fails(self):
+        forms = [
+            "window.localStorage",
+            "self?.sessionStorage",
+            'window["indexedDB"]',
+            "globalThis?.['localStorage']",
+            "localStorage.getItem('a')",
+            "sessionStorage . setItem('a','b')",
+            "indexedDB.open('db')",
+            "document.cookie",
+            "document?.cookie",
+            'document["cookie"]',
+            "caches.open('c')",
+            "window.caches",
+            "navigator.serviceWorker.register('/sw.js')",
+            "navigator?.serviceWorker",
+            'navigator["serviceWorker"]',
+        ]
+        for form in forms:
+            with self.subTest(form=form):
+                self.write("assets/index.js", JS + f"\nfoo({form});")
+                self.assertTrue(any("origin storage" in p for p in self.problems()), form)
+
+    def test_origin_storage_in_a_html_file_and_in_the_wasm_module_fails(self):
+        self.write("index.html", (INDEX % CSP).replace("</body>", "<script>document.cookie='a=b'</script></body>"))
+        self.assertTrue(any("origin storage" in p for p in self.problems()))
+        self.write("index.html", INDEX % CSP)
+        (self.dist / "assets" / "hydra_web_bg.wasm").write_bytes(b"\0asm\1\0\0\0window.localStorage")
+        self.assertTrue(any("origin storage" in p for p in self.problems()))
+
+    def test_the_storage_words_alone_pass(self):
+        self.write("assets/index.js", JS + '\nconst a="no localStorage, sessionStorage, indexedDB, cookie, caches or service worker.";')
+        self.assertEqual(self.problems(), [])
+
     def test_a_missing_csp_fails(self):
         self.write("index.html", INDEX.replace("<meta", "<!-- --><meta name='x'").replace("http-equiv", "data-x") % CSP)
         self.assertTrue(any("no Content-Security-Policy" in p for p in self.problems()))

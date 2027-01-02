@@ -61,6 +61,12 @@ prerelease mark: if you remove the mark later, the `Formula` workflow does not s
 
 A second run of the workflow for the same tag makes a second draft release. The owner deletes the extra draft.
 
+## Release page
+
+The Pages workflow adds the page of a release as `release/TAG/` on the branch `gh-pages` when the owner publishes the
+release. A draft gets no page, and an existing page is never rebuilt or replaced. A tag without `web/app` gets no page.
+Only the newest three releases keep a page: the daily run removes the older ones.
+
 ## Cost
 
 macOS runner minutes cost more than Linux minutes on a private repository. One of the three builds runs on macOS. Tag

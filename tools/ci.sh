@@ -77,6 +77,11 @@ else echo "   (skipped: the target wasm32-unknown-unknown is not installed)"; fi
 step "pages workflow"
 python3 -B tools/check_pages_workflow.py
 python3 -B tools/test_check_pages_workflow.py
+# The scripts of the Pages site: plan, index, publish, comment and finder. The tests use temporary repositories and a
+# fake of the API, and need no network.
+python3 -B tools/test_pages_plan.py
+python3 -B tools/test_pages_publish.py
+python3 -B tools/test_pages_comment.py
 
 step "web checks (tests of the checks, pin of the kit packages)"
 python3 -B tools/test_check_web_build.py
