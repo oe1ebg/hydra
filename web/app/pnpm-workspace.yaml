@@ -1,3 +1,3 @@
 # The build (prepare) of rigpack-js makes its types. pnpm 12 runs it only when it is allowed here, under the full specifier.
 allowBuilds:
-  "rigpack-js@https://codeload.github.com/oe1ebg/rigpack/tar.gz/daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b#path:packages/rigpack-js": true
+  "rigpack-js@https://codeload.github.com/oe1ebg/rigpack/tar.gz/5bd888b3102efb2e51ee2e3f13ef30f611e88f8f#path:packages/rigpack-js": true

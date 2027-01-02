@@ -14,8 +14,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "rigpack-js": "github:oe1ebg/rigpack#daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b&path:packages/rigpack-js",
-    "rigpack-ui": "github:oe1ebg/rigpack#daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b&path:packages/rigpack-ui",
+    "rigpack-js": "github:oe1ebg/rigpack#5bd888b3102efb2e51ee2e3f13ef30f611e88f8f&path:packages/rigpack-js",
+    "rigpack-ui": "github:oe1ebg/rigpack#5bd888b3102efb2e51ee2e3f13ef30f611e88f8f&path:packages/rigpack-ui",
     "svelte": "5.59.2"
   },
   "devDependencies": {

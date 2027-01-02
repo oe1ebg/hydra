@@ -296,23 +296,23 @@ regex-syntax 0.8.12
     source:  crates.io
     licence: MIT OR Apache-2.0
 
-rigpack-cli 0.2.0
+rigpack-cli 0.3.0
     source:  the rigpack kit (https://github.com/oe1ebg/rigpack)
     licence: MIT
 
-rigpack-codec 0.2.0
+rigpack-codec 0.3.0
     source:  the rigpack kit (https://github.com/oe1ebg/rigpack)
     licence: MIT
 
-rigpack-io 0.2.0
+rigpack-io 0.3.0
     source:  the rigpack kit (https://github.com/oe1ebg/rigpack)
     licence: MIT
 
-rigpack-proto 0.2.0
+rigpack-proto 0.3.0
     source:  the rigpack kit (https://github.com/oe1ebg/rigpack)
     licence: MIT
 
-rigpack-spec 0.2.0
+rigpack-spec 0.3.0
     source:  the rigpack kit (https://github.com/oe1ebg/rigpack)
     licence: MIT
 
@@ -3699,7 +3699,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 --- text 50 (sha256 d2198b5d9e6d) ---
-Used by: rigpack-cli 0.2.0, rigpack-codec 0.2.0, rigpack-io 0.2.0, rigpack-proto 0.2.0, rigpack-spec 0.2.0
+Used by: rigpack-cli 0.3.0, rigpack-codec 0.3.0, rigpack-io 0.3.0, rigpack-proto 0.3.0, rigpack-spec 0.3.0
 
 MIT License
 

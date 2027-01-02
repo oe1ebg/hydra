@@ -8,13 +8,13 @@ edition = "2021"
 license = "MIT"
 publish = false
 
-# The kit. Every rigpack crate uses this one commit (AGENTS.md, "What this is"). A pin change is its own commit.
+# The kit, tag v0.3.0. Every rigpack crate uses this one commit (AGENTS.md, "What this is"). A pin change is its own commit.
 [workspace.dependencies]
-rigpack-codec = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b" }
-rigpack-io = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b", default-features = false }
-rigpack-cli = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b" }
-rigpack-spec = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b" }
-rigpack-proto = { git = "https://github.com/oe1ebg/rigpack", rev = "daed49ca10c9c3e5950d3f3b0ebb88f9c7e5b38b" }
+rigpack-codec = { git = "https://github.com/oe1ebg/rigpack", rev = "5bd888b3102efb2e51ee2e3f13ef30f611e88f8f" }
+rigpack-io = { git = "https://github.com/oe1ebg/rigpack", rev = "5bd888b3102efb2e51ee2e3f13ef30f611e88f8f", default-features = false }
+rigpack-cli = { git = "https://github.com/oe1ebg/rigpack", rev = "5bd888b3102efb2e51ee2e3f13ef30f611e88f8f" }
+rigpack-spec = { git = "https://github.com/oe1ebg/rigpack", rev = "5bd888b3102efb2e51ee2e3f13ef30f611e88f8f" }
+rigpack-proto = { git = "https://github.com/oe1ebg/rigpack", rev = "5bd888b3102efb2e51ee2e3f13ef30f611e88f8f" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
