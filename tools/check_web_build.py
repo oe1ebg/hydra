@@ -29,7 +29,11 @@ STORAGE_CALL_RE = re.compile(
     r"|\bindexedDB\s*\??\.\s*(?:open|deleteDatabase|databases|cmp)\b"
     r"|\bcaches\s*\??\.\s*(?:open|match|has|delete|keys)\b"
 )
-STORAGE_MEMBER_RE = re.compile(
+# a bare global name with a member or an index: localStorage['k'], localStorage.k = 1, indexedDB.k
+STORAGE_BARE_RE = re.compile(
+    rf"(?<![\w$.])(?:{STORAGE_NAMES})\s*(?:\[|\?\s*\.\s*[A-Za-z_$]|\.[A-Za-z_$])"
+)
+STORAGE_MEMBER_RE =re.compile(
     r"\b(?:document\s*\??\s*\.\s*cookie|navigator\s*\??\s*\.\s*serviceWorker)\b"
     r"""|\b(?:document\s*(?:\?\s*\.\s*)?\[\s*["'`]cookie|navigator\s*(?:\?\s*\.\s*)?\[\s*["'`]serviceWorker)["'`]\s*\]"""
 )
@@ -118,7 +122,7 @@ def device_problems(name, text):
 
 def storage_problems(name, text):
     problems = []
-    for rx in (STORAGE_DOT_RE, STORAGE_BRACKET_RE, STORAGE_CALL_RE, STORAGE_MEMBER_RE):
+    for rx in (STORAGE_DOT_RE, STORAGE_BRACKET_RE, STORAGE_CALL_RE, STORAGE_BARE_RE, STORAGE_MEMBER_RE):
         for m in rx.finditer(text):
             problems.append(f"{name}: use of origin storage: {' '.join(m.group(0).split())}")
     return problems
