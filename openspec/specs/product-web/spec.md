@@ -77,9 +77,9 @@ Tests: `a_refused_file_gives_the_error_object_of_the_program`, `the_limit_is_64_
 - **THEN** the error equals the `{code, message}` object of `hydra show --shared --json`
 
 ### Requirement: H14.8 File chooser and views
-The page SHALL let a user choose one file with a file chooser that has no extension filter. It SHALL show the result with the views Overview and FindingsTable of `rigpack-ui` and the read-only product Tables view. In the shared view, the page SHALL show no table.
+The page SHALL let a user choose one file with a file chooser that has no extension filter. It SHALL show the result with the views Overview and FindingsTable of `rigpack-ui` and the read-only product Tables view. In the shared view, the page SHALL show no table. Its controls SHALL be the file chooser, the switch and the example button and nothing else.
 
-Tests: `has a file chooser without an extension filter`, `has only the file chooser and the switch as inputs, and no other control` (page tests)
+Tests: `has a file chooser without an extension filter`, `has only the file chooser, the switch and the example button as controls` (page tests)
 
 #### Scenario: Saved image
 - **WHEN** a user chooses a synthetic saved image and turns the switch on
@@ -530,3 +530,47 @@ Tests: `the_adapter_of_the_page_has_the_texts_of_the_product`, `the_hex_key_rule
 - **THEN** the page-side test or the Rust test fails, because both check the one table of probe keys
 
 Tests: `the_hex_key_rule_of_the_product_gives_the_table_of_probes` (Rust) and `gives the table of probe keys that the product gives, and the form of a hex value` (adapter tests) read the table `web/app/tests/hex-key-probes.json`; the adapter test uses the exported `isHexKey` and `inlineText`
+
+### Requirement: H14.45 Example button
+The page SHALL have one native `<button type="button">` named `Show an example file`, after the switch. A press SHALL show the example bytes as a chosen file named `generated-example.sample`, by the same update: the same `show` function, flag and views.
+
+Tests: `the example button shows the example through the same function as a chosen file`, `the example shows the tables in the local view and the shared line in the shared view` (page tests)
+
+#### Scenario: Press and switch
+- **WHEN** a user presses the button, turns the switch on, and turns it off
+- **THEN** the page shows the tables and the private line, then no table and the shared line, then the tables again
+
+### Requirement: H14.46 Example file
+The example SHALL be the synthetic conformance sample of the tables directory case. The page SHALL reference it from its place as a build-time asset, with no second copy in the tree, and SHALL NOT inline it as a `data:` URL. The page SHALL load it with one fetch of a relative URL, only after the button is pressed, and SHALL make no other request.
+
+Tests: `the example makes one request to the own origin and none before the button is pressed` (page tests); the built-file check of the CI script
+
+#### Scenario: Request
+- **WHEN** the page is rendered, and then a user presses the button
+- **THEN** fetch has no call before the press and one call after it, to the origin of the page
+
+### Requirement: H14.47 Example notice
+While the example bytes are shown, the page SHALL show `This is a generated example file. It is not from a radio and it is not your file.` after the controls, in both views. A press SHALL clear the file chooser. The later action SHALL win: an older result SHALL change no state. The example state SHALL be set only after the update has succeeded; a failed update SHALL show the failure text and no notice. A failed load SHALL show `The page could not load the example file.`
+
+
+#### Scenario: Chosen file
+- **WHEN** the example is shown and a user chooses a file
+- **THEN** the notice is gone
+
+#### Scenario: Intro
+- **WHEN** the example is shown
+- **THEN** the intro is still the first paragraph of main
+
+#### Scenario: Failed load
+- **WHEN** the fetch of the example fails
+- **THEN** the page shows the alert text, no Overview, no tables and no notice
+
+#### Scenario: Later action
+- **WHEN** a user chooses a file while the example loads, or presses the button while a file is read
+- **THEN** the later action is shown, and the earlier result is dropped
+
+#### Scenario: Failed show
+- **WHEN** the example loads but the update fails
+- **THEN** the page shows the failure text and no notice
+
+Tests: `the example shows the notice that it is generated, and a chosen file removes it`, `a failed load of the example shows a message and no document`, `a file chosen while the example loads stays on the page`, `the notice is never shown over a chosen file`, `a failed show of the example shows the failure and no notice`, `pressing the example button clears the file chooser` (page tests)

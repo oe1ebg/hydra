@@ -102,6 +102,14 @@ else
     pnpm --dir web/app run build
     python3 -B tools/check_web_build.py binding
     python3 -B tools/check_web_build.py built
+    # the built page holds the example: exactly one file of the output has the bytes of the conformance sample
+    python3 -B - <<'PY'
+import pathlib, sys
+sample = pathlib.Path("conformance/directory/show_tables_basic.sample").read_bytes()
+same = [p for p in pathlib.Path("web/app/dist").rglob("*") if p.is_file() and p.read_bytes() == sample]
+if len(same) != 1:
+    sys.exit(f"the built page must hold the example file once, found {len(same)}")
+PY
 fi
 
 step "rust"

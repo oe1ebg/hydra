@@ -124,11 +124,15 @@ describe('the page', () => {
     expect(page.querySelectorAll('section.tables table').length).toBeGreaterThan(0);
   });
 
-  it('has only the file chooser and the switch as inputs, and no other control', async () => {
+  it('has only the file chooser, the switch and the example button as controls', async () => {
     const page = await choose(fileOf('saved.bin', conformance('directory/show_tables_basic.sample')), wasmShow);
     await waitFor(() => expect(page.textContent).toContain('saved.bin'));
     const inputs = [...page.querySelectorAll('input')].map((i) => i.type);
     expect(inputs).toEqual(['file', 'checkbox']);
+    const buttons = [...page.querySelectorAll('button')];
+    expect(buttons).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Show an example file' })).toHaveLength(1);
+    expect(buttons[0].type).toBe('button');
     expect(page.textContent).toContain('For another person');
     expect(page.querySelectorAll('select, textarea, [contenteditable], section.tables input, section.tables button')).toHaveLength(0);
   });
@@ -280,6 +284,218 @@ describe('the page', () => {
       expect(names.some((n) => n.trim().toLowerCase() === word.toLowerCase())).toBe(false);
       expect(screen.queryByRole('button', { name: new RegExp(`^${word}`, 'i') })).toBeNull();
     }
-    expect(page.querySelectorAll('button')).toHaveLength(0);
+    const buttons = [...page.querySelectorAll('button')];
+    expect(buttons).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Show an example file' })).toHaveLength(1);
+  });
+});
+
+const EXAMPLE_NOTICE = 'This is a generated example file. It is not from a radio and it is not your file.';
+const EXAMPLE_FAILURE = 'The page could not load the example file.';
+const SAMPLE = 'directory/show_tables_basic.sample';
+
+/** Replace fetch for one test; the calls are the URLs that were asked for. */
+function stubFetch(answer: () => Promise<Response>): { calls: string[]; restore: () => void } {
+  const original = globalThis.fetch;
+  const calls: string[] = [];
+  globalThis.fetch = ((input: RequestInfo | URL) => {
+    calls.push(String(input));
+    return answer();
+  }) as typeof fetch;
+  return { calls, restore: () => void (globalThis.fetch = original) };
+}
+
+const sampleResponse = (): Promise<Response> => Promise.resolve(new Response(conformance(SAMPLE) as BlobPart));
+
+async function press(page: HTMLElement): Promise<void> {
+  await fireEvent.click(screen.getByRole('button', { name: 'Show an example file' }));
+  void page;
+}
+
+describe('the example file', () => {
+  it('the example button shows the example through the same function as a chosen file', async () => {
+    const stub = stubFetch(sampleResponse);
+    try {
+      const seen: { bytes: Uint8Array; shared: boolean }[] = [];
+      const run = (b: Uint8Array, shared: boolean): ShowResult => {
+        seen.push({ bytes: b, shared });
+        return wasmShow(b, shared);
+      };
+      const view = render(App, { load: async () => run });
+      await press(view.container);
+      await waitFor(() => expect(view.container.textContent).toContain('generated-example.sample'));
+      await toggle(view.container);
+      await waitFor(() => expect(seen).toHaveLength(2));
+      expect(seen.map((s) => s.shared)).toEqual([false, true]);
+      for (const s of seen) expect([...s.bytes]).toEqual([...conformance(SAMPLE)]);
+      await toggle(view.container);
+      await waitFor(() => expect(seen).toHaveLength(3));
+      const example = view.container.querySelector('section.tables')?.innerHTML;
+      cleanup();
+      const other = await choose(fileOf('generated-example.sample', conformance(SAMPLE)), wasmShow);
+      await waitFor(() => expect(other.textContent).toContain('generated-example.sample'));
+      expect(other.querySelector('section.tables')?.innerHTML).toBe(example);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('the example shows the tables in the local view and the shared line in the shared view', async () => {
+    const stub = stubFetch(sampleResponse);
+    try {
+      const view = render(App, { load: async () => wasmShow });
+      await press(view.container);
+      await waitFor(() => expect(view.container.textContent).toContain('generated-example.sample'));
+      const page = view.container;
+      expect(page.querySelectorAll('section.tables table').length).toBeGreaterThan(0);
+      expect(page.textContent).toContain(PRIVATE_LINE);
+      await toggle(page);
+      await waitFor(() => expect(page.textContent).toContain(SHARED_LINE));
+      expect(page.querySelectorAll('section.tables')).toHaveLength(0);
+      await toggle(page);
+      await waitFor(() => expect(page.textContent).toContain(PRIVATE_LINE));
+      expect(page.querySelectorAll('section.tables table').length).toBeGreaterThan(0);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('the example makes one request to the own origin and none before the button is pressed', async () => {
+    const stub = stubFetch(sampleResponse);
+    try {
+      const view = render(App, { load: async () => wasmShow });
+      expect(stub.calls).toHaveLength(0);
+      await press(view.container);
+      await waitFor(() => expect(view.container.textContent).toContain('generated-example.sample'));
+      expect(stub.calls).toHaveLength(1);
+      const url = new URL(stub.calls[0], window.location.href);
+      expect(url.origin).toBe(window.location.origin);
+      expect(['data:', 'blob:']).not.toContain(url.protocol);
+      await toggle(view.container);
+      await waitFor(() => expect(view.container.textContent).toContain(SHARED_LINE));
+      expect(stub.calls).toHaveLength(1);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('the example shows the notice that it is generated, and a chosen file removes it', async () => {
+    const stub = stubFetch(sampleResponse);
+    try {
+      const view = render(App, { load: async () => wasmShow });
+      const page = view.container;
+      await press(page);
+      await waitFor(() => expect(page.textContent).toContain('generated-example.sample'));
+      for (const view2 of [0, 1]) {
+        if (view2 === 1) await toggle(page);
+        await waitFor(() => expect(page.textContent).toContain(view2 === 1 ? SHARED_LINE : PRIVATE_LINE));
+        expect(page.textContent).toContain(EXAMPLE_NOTICE);
+        expect(page.textContent).toContain('generated-example.sample');
+        expect(page.querySelector('main > p')?.textContent).toContain('Choose a codeplug file');
+      }
+      const input = page.querySelector('input[type=file]') as HTMLInputElement;
+      await fireEvent.change(input, { target: { files: [fileOf('mine.bin', conformance(SAMPLE))] } });
+      await waitFor(() => expect(page.textContent).toContain('mine.bin'));
+      expect(page.textContent).not.toContain(EXAMPLE_NOTICE);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('a failed load of the example shows a message and no document', async () => {
+    for (const answer of [
+      () => Promise.reject(new Error('offline')),
+      () => Promise.resolve(new Response('no', { status: 404 })),
+    ]) {
+      const stub = stubFetch(answer);
+      try {
+        const view = render(App, { load: async () => wasmShow });
+        await press(view.container);
+        await waitFor(() => expect(view.container.querySelector('[role=alert]')?.textContent).toBe(EXAMPLE_FAILURE));
+        expect(view.container.textContent).not.toContain(EXAMPLE_NOTICE);
+        expect(view.container.querySelectorAll('section.tables')).toHaveLength(0);
+        expect(view.container.textContent).not.toContain('generated-example.sample');
+      } finally {
+        stub.restore();
+        cleanup();
+      }
+    }
+  });
+
+  it('a file chosen while the example loads stays on the page', async () => {
+    let release: (r: Response) => void = () => {};
+    const stub = stubFetch(() => new Promise<Response>((resolve) => void (release = resolve)));
+    try {
+      const view = render(App, { load: async () => wasmShow });
+      const page = view.container;
+      await press(page);
+      const input = page.querySelector('input[type=file]') as HTMLInputElement;
+      await fireEvent.change(input, { target: { files: [fileOf('mine.bin', conformance(SAMPLE))] } });
+      await waitFor(() => expect(page.textContent).toContain('mine.bin'));
+      release(new Response(conformance(SAMPLE) as BlobPart));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(page.textContent).toContain('mine.bin');
+      expect(page.textContent).not.toContain('generated-example.sample');
+      expect(page.textContent).not.toContain(EXAMPLE_NOTICE);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('the notice is never shown over a chosen file', async () => {
+    const stub = stubFetch(sampleResponse);
+    try {
+      const view = render(App, { load: async () => wasmShow });
+      const page = view.container;
+      let releaseRead: (b: ArrayBuffer) => void = () => {};
+      const file = fileOf('mine.bin', conformance(SAMPLE));
+      file.arrayBuffer = () => new Promise<ArrayBuffer>((resolve) => void (releaseRead = resolve));
+      const input = page.querySelector('input[type=file]') as HTMLInputElement;
+      await fireEvent.change(input, { target: { files: [file] } });
+      await press(page);
+      await waitFor(() => expect(page.textContent).toContain('generated-example.sample'));
+      releaseRead(conformance(SAMPLE).slice().buffer as ArrayBuffer);
+      await new Promise((r) => setTimeout(r, 50));
+      const shows = page.textContent ?? '';
+      expect(shows.includes('mine.bin') && shows.includes(EXAMPLE_NOTICE)).toBe(false);
+      expect(shows).toContain('generated-example.sample');
+      await waitFor(() => expect(page.textContent).toContain(EXAMPLE_NOTICE));
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('a failed show of the example shows the failure and no notice', async () => {
+    const stub = stubFetch(sampleResponse);
+    try {
+      const view = render(App, {
+        load: async () => () => {
+          throw new Error('broken');
+        },
+      });
+      await press(view.container);
+      await waitFor(() => expect(view.container.querySelector('[role=alert]')).not.toBeNull());
+      expect(view.container.textContent).not.toContain(EXAMPLE_NOTICE);
+      expect(view.container.querySelectorAll('section.tables')).toHaveLength(0);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('pressing the example button clears the file chooser', async () => {
+    const stub = stubFetch(sampleResponse);
+    try {
+      const view = render(App, { load: async () => wasmShow });
+      const page = view.container;
+      const input = page.querySelector('input[type=file]') as HTMLInputElement;
+      await fireEvent.change(input, { target: { files: [fileOf('mine.bin', conformance(SAMPLE))] } });
+      await waitFor(() => expect(page.textContent).toContain('mine.bin'));
+      await press(page);
+      await waitFor(() => expect(page.textContent).toContain('generated-example.sample'));
+      expect(input.value).toBe('');
+      await waitFor(() => expect(page.textContent).toContain(EXAMPLE_NOTICE));
+    } finally {
+      stub.restore();
+    }
   });
 });
