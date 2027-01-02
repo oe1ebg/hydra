@@ -10,7 +10,7 @@ Status: early, started 2026-12-11. hydra reads the codeplug of two tested models
 The specifications are in `openspec/`, managed with [OpenSpec](https://github.com/Fission-AI/OpenSpec);
 `openspec/project.md` lists the planned capabilities. `just` lists the commands and `just ci` runs every check.
 
-Licence: MIT, see `LICENSE`.
+Licence: MIT, see `LICENSE`. Each archive holds `THIRD-PARTY-NOTICES.txt` with the licences of the third-party crates in the program.
 
 ## Install
 

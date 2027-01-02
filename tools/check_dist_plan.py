@@ -16,6 +16,7 @@ TARGETS = [
 ARCHIVES = sorted(f"hydra-{t}.tar.xz" for t in TARGETS)
 INSTALLERS = ["hydra-radio.rb"]
 RULE_FILE = "70-hydra.rules"
+NOTICES_FILE = "THIRD-PARTY-NOTICES.txt"
 
 
 def compare(what, found, expected):
@@ -48,6 +49,8 @@ def check_plan(plan, tag=None):
         names = {a.get("name") for a in assets if isinstance(a, dict)}
         if RULE_FILE not in names:
             errors.append(f"the archive {name} does not list the rule file {RULE_FILE} as an asset")
+        if NOTICES_FILE not in names:
+            errors.append(f"the archive {name} does not list the notices file {NOTICES_FILE} as an asset")
     if tag is not None and plan.get("announcement_tag") != tag:
         errors.append(f"the plan is for the tag {plan.get('announcement_tag')!r}, not for {tag!r}")
     return errors

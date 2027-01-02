@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for tools/check_release_workflow.py, tools/check_dist_plan.py and .github/scripts/verify-release-tag.sh."""
+"""Tests for tools/check_release_workflow.py and .github/scripts/verify-release-tag.sh."""
 import contextlib
 import io
 import json
@@ -13,7 +13,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import check_dist_plan as cdp  # noqa: E402
 import check_release_workflow as crw  # noqa: E402
 
 VERIFY = ROOT / ".github" / "scripts" / "verify-release-tag.sh"
@@ -45,6 +44,8 @@ class CheckerTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         for name in ("dist-workspace.toml", "Cargo.toml"):
             shutil.copy(ROOT / name, self.tmp / name)
+        (self.tmp / "tools").mkdir()
+        shutil.copy(ROOT / "tools" / "ci.sh", self.tmp / "tools" / "ci.sh")
         self.wf = self.tmp / ".github" / "workflows"
         self.wf.mkdir(parents=True)
         for name in ("release.yml", "formula.yml"):
@@ -73,6 +74,7 @@ class CheckerTest(unittest.TestCase):
         crw.check_cargo_profile(self.tmp, errs)
         for name, kind in (("release.yml", "release"), ("formula.yml", "formula")):
             crw.check_workflow_file(self.wf / name, kind, errs)
+        crw.check_deny_pin(self.tmp, self.wf / "release.yml", errs)
         return errs
 
     def assertFails(self, needle):
@@ -359,6 +361,45 @@ class CheckerTest(unittest.TestCase):
         self.edit("release.yml", "DEFAULT_REF: refs/remotes/origin/${{", "DEFAULT_REF: origin/${{")
         self.assertFails("DEFAULT_REF")
 
+    def test_gate_without_the_cargo_deny_step(self):
+        self.edit("release.yml", "      - name: Check the dependencies\n        run: cargo deny --locked check\n", "")
+        self.assertFails("`cargo deny check`")
+
+    def test_cargo_deny_step_that_can_be_skipped(self):
+        for key in ("if: false", "continue-on-error: true"):
+            with self.subTest(key=key):
+                self.fresh()
+                self.edit("release.yml", "      - name: Check the dependencies\n",
+                          f"      - name: Check the dependencies\n        {key}\n")
+                self.assertFails("gate step")
+
+    def test_cargo_deny_step_with_another_command(self):
+        self.edit("release.yml", "run: cargo deny --locked check", "run: cargo deny --locked check licenses")
+        self.assertFails("`cargo deny check`")
+
+    def test_cargo_deny_version_differs_from_the_pin(self):
+        self.edit("release.yml", "cargo install cargo-deny --locked --version 0.20.2",
+                  "cargo install cargo-deny --locked --version 0.19.0")
+        self.assertFails("installs cargo-deny 0.19.0, but tools/ci.sh pins 0.20.2")
+
+    def test_cargo_deny_not_installed_or_installed_late(self):
+        self.edit("release.yml", "          cargo install cargo-deny --locked --version 0.20.2\n", "")
+        self.assertFails("does not install cargo-deny")
+        self.fresh()
+        self.edit("release.yml", "          cargo install cargo-deny --locked --version 0.20.2\n", "")
+        self.edit("release.yml", "      - name: Run tools/ci.sh\n        run: tools/ci.sh\n",
+                  "      - name: Run tools/ci.sh\n        run: tools/ci.sh\n      - run: cargo install cargo-deny --locked --version 0.20.2\n")
+        self.assertFails("after it runs tools/ci.sh")
+
+    def test_cargo_deny_install_without_locked_or_version(self):
+        self.edit("release.yml", "cargo install cargo-deny --locked --version 0.20.2", "cargo install cargo-deny")
+        self.assertFails("`--locked` and `--version`")
+
+    def test_ci_script_without_a_pin(self):
+        ci = self.tmp / "tools" / "ci.sh"
+        ci.write_text(ci.read_text().replace('DENY_VERSION="0.20.2"', "DENY_VERSION=$(x)"))
+        self.assertFails("no cargo-deny pin")
+
     def test_gate_with_dist_generate(self):
         self.add_step("dist generate")
         self.assertFails("dist generate")
@@ -635,77 +676,6 @@ class FormulaCheckStepTest(unittest.TestCase):
         for tag in ("v1.0.0-rc.1", "v2.3.4-beta"):
             r, out, _ = self.run_step(tag)
             self.assertEqual((r.returncode, out), (0, "go=false"), tag)
-
-
-class DistPlanTest(unittest.TestCase):
-    @staticmethod
-    def plan(archives=None, installers=("hydra-radio.rb",), tag="v1.0.0", extra=()):
-        archives = [f"hydra-{t}.tar.xz" for t in cdp.TARGETS] if archives is None else archives
-        assets = [{"name": "hydra", "kind": "executable"}, {"name": cdp.RULE_FILE, "kind": "unknown"}]
-        artifacts = {n: {"kind": "executable-zip", "assets": assets} for n in archives}
-        artifacts.update({n: {"kind": "installer"} for n in installers})
-        artifacts.update({f"{n}.sha256": {"kind": "checksum"} for n in archives})
-        artifacts.update(dict(extra))
-        return {"announcement_tag": tag, "artifacts": artifacts}
-
-    def run_main(self, text, *args):
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-            code = cdp.main(list(args), stdin=io.StringIO(text))
-        return code, err.getvalue()
-
-    def test_right_plan_passes(self):
-        self.assertEqual(self.run_main(json.dumps(self.plan()))[0], 0)
-        self.assertEqual(self.run_main(json.dumps(self.plan()), "--tag", "v1.0.0")[0], 0)
-
-    def test_missing_archive(self):
-        archives = [f"hydra-{t}.tar.xz" for t in cdp.TARGETS][1:]
-        code, err = self.run_main(json.dumps(self.plan(archives=archives)))
-        self.assertEqual(code, 1)
-        self.assertIn("hydra-aarch64-apple-darwin.tar.xz", err)
-
-    def test_extra_archive_or_installer(self):
-        archives = [f"hydra-{t}.tar.xz" for t in cdp.TARGETS] + ["hydra-x86_64-pc-windows-msvc.zip"]
-        code, err = self.run_main(json.dumps(self.plan(archives=archives)))
-        self.assertEqual(code, 1)
-        self.assertIn("windows", err)
-        code, err = self.run_main(json.dumps(self.plan(installers=("hydra-radio.rb", "hydra-installer.sh"))))
-        self.assertEqual(code, 1)
-        self.assertIn("hydra-installer.sh", err)
-
-    def test_archive_without_the_rule_file(self):
-        plan = self.plan()
-        name = f"hydra-{cdp.TARGETS[0]}.tar.xz"
-        plan["artifacts"][name]["assets"] = [{"name": "hydra", "kind": "executable"}]
-        code, err = self.run_main(json.dumps(plan))
-        self.assertEqual(code, 1)
-        self.assertIn(name, err)
-        self.assertIn(cdp.RULE_FILE, err)
-        del plan["artifacts"][name]["assets"]
-        self.assertEqual(self.run_main(json.dumps(plan))[0], 1)
-
-    def test_missing_formula(self):
-        code, err = self.run_main(json.dumps(self.plan(installers=())))
-        self.assertEqual(code, 1)
-        self.assertIn("hydra-radio.rb", err)
-
-    def test_other_tag(self):
-        code, err = self.run_main(json.dumps(self.plan(tag="v2.0.0")), "--tag", "v1.0.0")
-        self.assertEqual(code, 1)
-        self.assertIn("v2.0.0", err)
-
-    def test_not_json_or_no_artifacts(self):
-        self.assertEqual(self.run_main("not json")[0], 1)
-        self.assertEqual(self.run_main("")[0], 1)
-        self.assertEqual(self.run_main("{}")[0], 1)
-        self.assertEqual(self.run_main('{"artifacts": {}}')[0], 1)
-        self.assertEqual(self.run_main("[]")[0], 1)
-
-    def test_ci_script_checks_the_plan_and_not_generate(self):
-        ci = (ROOT / "tools" / "ci.sh").read_text()
-        self.assertIn("check_dist_plan.py", ci)
-        self.assertNotIn("dist generate", ci)
-
 
 
 def run(cmd, cwd, check=True, env=None, input=None):

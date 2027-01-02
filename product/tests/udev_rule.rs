@@ -260,8 +260,12 @@ fn the_readme_has_the_linux_steps_in_order() {
 #[test]
 fn the_dist_configuration_includes_the_rule_file() {
     let dist = std::fs::read_to_string(format!("{ROOT}/dist-workspace.toml")).unwrap();
+    let include = dist
+        .lines()
+        .find(|l| l.trim_start().starts_with("include"))
+        .unwrap_or_default();
     assert!(
-        dist.contains(&format!("include = [\"packaging/linux/{RULE_NAME}\"]")),
+        include.contains(&format!("\"packaging/linux/{RULE_NAME}\"")),
         "{dist}"
     );
 }

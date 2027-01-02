@@ -44,6 +44,8 @@ jobs:
         run: |
           rustup toolchain install
           cargo install just --locked --version 1.60.0
+          # The version that tools/ci.sh pins (DENY_VERSION). tools/check_release_workflow.py compares the two.
+          cargo install cargo-deny --locked --version 0.20.2
       - name: Install dist
         run: |
           curl --proto '=https' --tlsv1.2 -LsSf "https://github.com/axodotdev/cargo-dist/releases/download/v${DIST_VERSION}/cargo-dist-installer.sh" | sh
@@ -51,6 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           dist plan --tag "$TAG" --output-format=json | python3 tools/check_dist_plan.py --tag "$TAG"
+      - name: Check the dependencies
+        run: cargo deny --locked check
       - name: Build with the dist profile
         run: cargo build --profile dist --locked
       - name: Run tools/ci.sh
