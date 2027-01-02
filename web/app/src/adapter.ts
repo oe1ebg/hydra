@@ -1,4 +1,5 @@
-// The adapter of the page: it maps the object of `hydra show --shared --json` to what the views of rigpack-ui take. The
+// The adapter of the page: it maps the object of the local or the shared view of `hydra show --json` to what the views of
+// rigpack-ui take, and holds the logic of the product's read-only Tables view. The
 // kit's views read a session state that a kit session fills. The page creates no session (the kit session opens a file
 // with a lossless export and has no shared audience), so this module builds the state itself. Every mapping closes one
 // gap of the kit at the pin; openspec/specs/product-web/spec.md (H14.10) lists them.
@@ -61,6 +62,8 @@ export interface Codeplug {
   findings?: CodeplugFinding[];
   header?: { unknown?: UnknownEntry[] };
   modules?: Module_[];
+  /** The decoded tables of the local view: a member for each table. The shared view has none. */
+  tables?: Record<string, unknown>;
 }
 
 export interface ShowObject {
@@ -95,10 +98,17 @@ export const SHARED_LINE = 'shared output: names, numbers and contacts are left 
 const LAYOUT_NOT_KNOWN = 'not known';
 const LAYOUT_WITH_TABLES = 'HP7/HM7';
 
-/** The reason line for the tables, as `hydra show --shared` gives it (shared audience: the tables are left out). */
-export function tablesLine(layout: string): string {
+/** The line of a local view: the stderr line of `hydra show`, with the switch of the page in place of the flag. */
+export const PRIVATE_LINE =
+  'note: this output is private: it holds names and contacts; the switch "For another person" makes output for another person';
+
+/**
+ * The reason line for the tables, as `hydra show` gives it when the document has no tables. The shared audience leaves
+ * the tables of the layout that has them out.
+ */
+export function tablesLine(layout: string, audience = 'shared'): string {
   if (layout === LAYOUT_NOT_KNOWN) return TABLES_NOT_KNOWN;
-  return layout === LAYOUT_WITH_TABLES ? TABLES_LEFT_OUT : TABLES_NONE;
+  return layout === LAYOUT_WITH_TABLES && audience === 'shared' ? TABLES_LEFT_OUT : TABLES_NONE;
 }
 
 /** The kit's code pattern (`^[a-z][a-z-]*[a-z]$`): a hydra name with underscores gets hyphens. */
@@ -178,7 +188,8 @@ export function infoOf(obj: ShowObject): Info {
 export function reportOf(obj: ShowObject): CheckReport {
   const notes: string[] = [];
   if (obj.codeplug.audience === 'shared') notes.push(SHARED_LINE);
-  notes.push(tablesLine(obj.codeplug.layout));
+  else notes.push(PRIVATE_LINE);
+  if (obj.codeplug.tables === undefined) notes.push(tablesLine(obj.codeplug.layout, obj.codeplug.audience));
   notes.push(...unknownNotes(obj.codeplug));
   const findings = findingsOf(obj);
   return { format: null, findings, notes, ok: findings.length === 0 };
@@ -227,4 +238,82 @@ export function modelOf(name: string, bytes: Uint8Array, result: ShowResult): Pa
   st.inputReport = report;
   st.report = report;
   return { st, summary: summarize(report) };
+}
+
+// ---- the logic of the Tables view -------------------------------------------------------------------------------------
+// The view walks the document: it holds no list of table, field or node names, so a table or a field that the pack adds
+// later shows with no change here. Every value becomes text.
+
+/** The kit's marker of a hidden value: an object with the one member `redacted` set to true. */
+function isMarker(v: unknown): boolean {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const m = v as Record<string, unknown>;
+  return Object.keys(m).length === 1 && m.redacted === true;
+}
+
+/** A key whose text is bytes in hex: `hex`, a key that ends in `_hex`, and `after_terminator` (the rule of the product). */
+export function isHexKey(key: string): boolean {
+  return key === 'hex' || key.endsWith('_hex') || key === 'after_terminator';
+}
+
+/** A value as one line of plain text, as the text of `hydra show` does: the marker is `[hidden]`, hex is a byte count. */
+export function inlineText(key: string, v: unknown): string {
+  if (v === null || v === undefined) return 'none';
+  if (isMarker(v)) return '[hidden]';
+  if (typeof v === 'string') return isHexKey(key) ? `[hex, ${Math.floor(v.length / 2)} bytes]` : v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) return `[${v.map((x) => inlineText(key, x)).join(', ')}]`;
+  const parts = Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k}=${inlineText(k, x)}`);
+  return `{${parts.join(' ')}}`;
+}
+
+type Obj = Record<string, unknown>;
+
+function isObj(v: unknown): v is Obj {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) && !isMarker(v);
+}
+
+/** A list whose items are all objects with a text `name`: each item is a cell of its own, under that name. */
+function isNamedList(v: unknown): v is Obj[] {
+  return Array.isArray(v) && v.length > 0 && v.every((x) => isObj(x) && typeof x.name === 'string');
+}
+
+function cellsInto(out: Map<string, string>, path: string, v: unknown): void {
+  const last = path.includes('.') ? path.slice(path.lastIndexOf('.') + 1) : path;
+  if (isNamedList(v)) {
+    for (const item of v) {
+      const rest = Object.entries(item).filter(([k]) => k !== 'name');
+      const text = rest.map(([k, x]) => `${k}=${inlineText(k, x)}`).join(' ');
+      out.set(path === '' ? String(item.name) : `${path}.${String(item.name)}`, text);
+    }
+  } else if (isObj(v)) {
+    // a list of named items shows its items as cells of this level
+    for (const [k, x] of Object.entries(v)) cellsInto(out, isNamedList(x) ? path : path === '' ? k : `${path}.${k}`, x);
+  } else {
+    out.set(path, inlineText(last, v));
+  }
+}
+
+/** The cells of one entry of a table, by column: the position, each field, each mark, each unresolved reference. */
+export function cellsOf(entry: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  cellsInto(out, '', entry);
+  return out;
+}
+
+/** A table of the document as its columns (in order of first appearance) and one row of cells for each entry. */
+export interface TableView {
+  name: string;
+  columns: string[];
+  rows: Map<string, string>[];
+}
+
+/** The tables of the document. A table that is not a list is one entry. */
+export function tableViews(tables: Record<string, unknown> | undefined): TableView[] {
+  return Object.entries(tables ?? {}).map(([name, value]) => {
+    const rows = (Array.isArray(value) ? value : [value]).map(cellsOf);
+    const columns: string[] = [];
+    for (const row of rows) for (const c of row.keys()) if (!columns.includes(c)) columns.push(c);
+    return { name, columns, rows };
+  });
 }

@@ -1,0 +1,37 @@
+{
+  "keys": [
+    { "key": "", "hex": false },
+    { "key": "name", "hex": false },
+    { "key": "text", "hex": false },
+    { "key": "value", "hex": false },
+    { "key": "label", "hex": false },
+    { "key": "hex", "hex": true },
+    { "key": "xhex", "hex": false },
+    { "key": "hexx", "hex": false },
+    { "key": "Hex", "hex": false },
+    { "key": "HEX", "hex": false },
+    { "key": "_hex", "hex": true },
+    { "key": "x_hex", "hex": true },
+    { "key": "node_hex", "hex": true },
+    { "key": "key_hex", "hex": true },
+    { "key": "nodehex", "hex": false },
+    { "key": "_hexx", "hex": false },
+    { "key": "x_hex_", "hex": false },
+    { "key": "_HEX", "hex": false },
+    { "key": "x_HEX", "hex": false },
+    { "key": "after_terminator", "hex": true },
+    { "key": "xafter_terminator", "hex": false },
+    { "key": "after_terminatorx", "hex": false },
+    { "key": "x_after_terminator", "hex": false },
+    { "key": "afterterminator", "hex": false },
+    { "key": "AFTER_TERMINATOR", "hex": false },
+    { "key": "node_after_terminator", "hex": false }
+  ],
+  "lengths": [
+    { "hex": "", "bytes": 0 },
+    { "hex": "a", "bytes": 0 },
+    { "hex": "aabb", "bytes": 2 },
+    { "hex": "aabbcc", "bytes": 3 },
+    { "hex": "abcde", "bytes": 2 }
+  ]
+}

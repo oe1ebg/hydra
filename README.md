@@ -121,9 +121,10 @@ A file over 64 MiB, a folder and a named pipe are refused with exit code 1.
 
 The page is on the GitHub Pages site of this repository. Find its link in the About box of the repository on GitHub or
 under Deployments. Choose a codeplug file or an image that
-`hydra radio-read` saved. The page shows the file facts, the layout and the findings of the file, in the shared view
-only: names, numbers and contacts are left out, hidden values stay hidden, and unknown bytes show their place and length.
-It shows no decoded table.
+`hydra radio-read` saved. The page shows the file facts, the layout, the findings of the file and the decoded tables:
+digital channels, analog channels, contacts and zones. It starts in the local view, which holds names and contacts and is
+private. The switch "For another person" shows the shared view: names, numbers and contacts are left out, and the tables
+are left out too. Hidden values stay hidden in both views, and unknown bytes show their place and length.
 
 The file stays in your browser: the page sends it nowhere. The page does not connect to a radio and has no function
 that writes. It is built from `web/app` (`just web-build`). The Pages workflow publishes it to the branch `gh-pages`.

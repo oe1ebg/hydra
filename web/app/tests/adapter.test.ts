@@ -4,12 +4,18 @@ import {
   TABLES_LEFT_OUT,
   TABLES_NONE,
   TABLES_NOT_KNOWN,
+  PRIVATE_LINE,
   codeOf,
   findingsOf,
+  inlineText,
+  isHexKey,
   modelOf,
   unknownNotes,
 } from '../src/adapter';
 import type { ShowObject } from '../src/adapter';
+import probesText from './hex-key-probes.json?raw';
+
+const probes = JSON.parse(probesText) as { keys: { key: string; hex: boolean }[]; lengths: { hex: string; bytes: number }[] };
 
 const CODE_PATTERN = /^[a-z][a-z-]*[a-z]$/;
 
@@ -18,7 +24,7 @@ function header(text: string | null, rest = 0) {
 }
 
 /** A synthetic show object: the layout is not known, one file finding, one finding with a place, two unknown entries. */
-function object(layout = 'not known'): ShowObject {
+function object(layout = 'not known', audience = 'shared'): ShowObject {
   return {
     file: {
       kind: 'plain',
@@ -34,7 +40,7 @@ function object(layout = 'not known'): ShowObject {
       firmware_version: header(null, 0),
     },
     codeplug: {
-      audience: 'shared',
+      audience,
       layout,
       findings: ['layout_not_known', { kind: 'module_table_outside', module: 2, node: 38 }],
       header: { unknown: [{ name: 'header', offset: 6, length: 5 }] },
@@ -83,6 +89,25 @@ describe('the adapter', () => {
     expect(lines('HP7/HM7')).toContain(TABLES_LEFT_OUT);
     expect(lines('older series')).toContain(TABLES_NONE);
     expect(lines('not known')).toContain(SHARED_LINE);
+    expect(lines('not known')).not.toContain(PRIVATE_LINE);
+  });
+
+  it('gives the private line and no left-out line in the local view', () => {
+    const local = (layout: string) =>
+      modelOf('a', new Uint8Array(0), object(layout, 'local')).st.inputReport?.notes ?? [];
+    expect(PRIVATE_LINE).toBe(
+      'note: this output is private: it holds names and contacts; the switch "For another person" makes output for another person',
+    );
+    expect(local('not known')).toContain(PRIVATE_LINE);
+    expect(local('not known')).not.toContain(SHARED_LINE);
+    expect(local('not known')).toContain(TABLES_NOT_KNOWN);
+    expect(local('older series')).toContain(TABLES_NONE);
+    expect(local('HP7/HM7')).not.toContain(TABLES_LEFT_OUT);
+    const withTables = object('HP7/HM7', 'local');
+    withTables.codeplug.tables = { t: [] };
+    const notes = modelOf('a', new Uint8Array(0), withTables).st.inputReport?.notes ?? [];
+    expect(notes.some((n) => n.startsWith('tables:'))).toBe(false);
+    expect(modelOf('a', new Uint8Array(0), withTables).st.info).toMatchObject({ audience: 'local' });
   });
 
   it('builds the session state itself: a source file of the chosen bytes, facts, layout and audience', () => {
@@ -105,5 +130,16 @@ describe('the adapter', () => {
     expect(st.source?.bytes).toBe(bytes);
     expect(st.info).toBeNull();
     expect(summary.items).toHaveLength(0);
+  });
+});
+
+describe('the hex-key rule of the adapter', () => {
+  it('gives the table of probe keys that the product gives, and the form of a hex value', () => {
+    for (const { key, hex } of probes.keys) expect(isHexKey(key), `key ${JSON.stringify(key)}`).toBe(hex);
+    expect(probes.keys.some((e) => e.hex)).toBe(true);
+    expect(probes.keys.some((e) => !e.hex)).toBe(true);
+    for (const { hex, bytes } of probes.lengths) expect(inlineText('hex', hex)).toBe(`[hex, ${bytes} bytes]`);
+    // a key that is not a hex key shows its text as it is
+    expect(inlineText('name', 'aabb')).toBe('aabb');
   });
 });

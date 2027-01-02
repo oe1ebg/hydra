@@ -177,7 +177,7 @@ class BuiltTest(unittest.TestCase):
 
 class BindingTest(unittest.TestCase):
     D_TS = (
-        "export function show(bytes: Uint8Array | number[]): string;\n"
+        "export function show(bytes: Uint8Array | number[], shared: boolean): string;\n"
         "export type InitInput = RequestInfo | URL;\n"
         "export interface InitOutput {\n  readonly memory: WebAssembly.Memory;\n}\n"
         "export function initSync(module: { module: SyncInitInput } | SyncInitInput): InitOutput;\n"
@@ -190,6 +190,13 @@ class BindingTest(unittest.TestCase):
     def test_another_exported_function_fails(self):
         self.assertTrue(cwb.binding_problems(self.D_TS + "export function identify(a: number): string;\n"))
         self.assertTrue(cwb.binding_problems(self.D_TS + "export function write(a: number): string;\n"))
+
+    def test_the_old_signature_without_the_flag_fails(self):
+        old = self.D_TS.replace(", shared: boolean", "")
+        self.assertTrue(any("flag shared" in p for p in cwb.binding_problems(old)))
+
+    def test_a_flag_of_another_type_fails(self):
+        self.assertTrue(cwb.binding_problems(self.D_TS.replace("shared: boolean", "shared: number")))
 
     def test_a_missing_show_fails(self):
         self.assertTrue(cwb.binding_problems(self.D_TS.replace("export function show", "export function shown")))

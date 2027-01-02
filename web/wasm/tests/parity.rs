@@ -32,18 +32,14 @@ fn files_of(dir: &Path, extensions: &[&str]) -> Vec<PathBuf> {
     v
 }
 
-/// The stdout of `hydra show --shared --json` for the file at `path`, as a value.
-fn program_value(path: &Path) -> Value {
-    let args: Vec<String> = [
-        "hydra",
-        "show",
-        "--shared",
-        "--json",
-        path.to_str().unwrap(),
-    ]
-    .iter()
-    .map(|s| (*s).to_owned())
-    .collect();
+/// The stdout of `hydra show --json`, with `--shared` when `shared` is set, for the file at `path`, as a value.
+fn program_value(path: &Path, shared: bool) -> Value {
+    let mut args: Vec<String> = ["hydra", "show"].iter().map(|s| (*s).to_owned()).collect();
+    if shared {
+        args.push("--shared".to_owned());
+    }
+    args.push("--json".to_owned());
+    args.push(path.to_str().unwrap().to_owned());
     let (mut out, mut err) = (Vec::new(), Vec::new());
     run(&PRODUCT, &args, &mut out, &mut err);
     serde_json::from_slice(&out).unwrap()
@@ -56,29 +52,55 @@ fn all_files() -> Vec<PathBuf> {
 }
 
 #[test]
-fn the_function_gives_the_value_of_show_shared_json_for_every_synthetic_file() {
+fn the_function_gives_the_value_of_show_json_for_every_synthetic_file_in_both_audiences() {
     let files = all_files();
     assert!(files.len() > 100);
     let (mut accepted, mut refused) = (0, 0);
+    let mut with_tables = 0;
     for path in &files {
         let bytes = std::fs::read(path).unwrap();
-        let mine = show_value(&bytes);
-        assert_eq!(mine, program_value(path), "{}", path.display());
-        // the text parses to the same value
+        let mut refused_here = false;
+        for shared in [false, true] {
+            let mine = show_value(&bytes, shared);
+            assert_eq!(
+                mine,
+                program_value(path, shared),
+                "{} shared={shared}",
+                path.display()
+            );
+            // the text parses to the same value
+            assert_eq!(
+                serde_json::from_str::<Value>(&show_text(&bytes, shared)).unwrap(),
+                mine
+            );
+            let keys: Vec<&String> = mine.as_object().unwrap().keys().collect();
+            if mine.get("file").is_some() {
+                assert_eq!(keys, ["codeplug", "file"], "{}", path.display());
+                let audience = if shared { "shared" } else { "local" };
+                assert_eq!(mine["codeplug"]["audience"], audience);
+                if shared {
+                    assert!(mine["codeplug"].get("tables").is_none());
+                } else if mine["codeplug"].get("tables").is_some() {
+                    with_tables += 1;
+                }
+            } else {
+                assert_eq!(keys, ["code", "message"], "{}", path.display());
+                refused_here = true;
+            }
+        }
+        // a refusal is the same in both audiences
         assert_eq!(
-            serde_json::from_str::<Value>(&show_text(&bytes)).unwrap(),
-            mine
+            show_value(&bytes, false).get("file").is_none(),
+            refused_here
         );
-        if mine.get("file").is_some() {
-            let keys: Vec<&String> = mine.as_object().unwrap().keys().collect();
-            assert_eq!(keys, ["codeplug", "file"], "{}", path.display());
-            accepted += 1;
-        } else {
-            let keys: Vec<&String> = mine.as_object().unwrap().keys().collect();
-            assert_eq!(keys, ["code", "message"], "{}", path.display());
+        if refused_here {
+            assert_eq!(show_value(&bytes, false), show_value(&bytes, true));
             refused += 1;
+        } else {
+            accepted += 1;
         }
     }
+    assert!(with_tables > 0);
     assert!(
         accepted > 15 && refused > 50,
         "{accepted} accepted, {refused} refused"
@@ -90,12 +112,12 @@ fn the_second_extension_gives_the_object_of_the_plain_container() {
     let rcdx = std::fs::read(conformance().join("plain_second_extension.rcdx")).unwrap();
     let plain = std::fs::read(conformance().join("plain_valid.sample")).unwrap();
     assert_eq!(rcdx, plain);
-    let value = show_value(&rcdx);
+    let value = show_value(&rcdx, true);
     assert_eq!(value["file"]["kind"], "plain");
-    assert_eq!(value, show_value(&plain));
+    assert_eq!(value, show_value(&plain, true));
     assert_eq!(
         value,
-        program_value(&conformance().join("plain_second_extension.rcdx"))
+        program_value(&conformance().join("plain_second_extension.rcdx"), true)
     );
 }
 
@@ -110,13 +132,18 @@ fn a_refused_file_gives_the_error_object_of_the_program() {
         "bare_short_image.sample",
     ] {
         let path = conformance().join(name);
-        let mine = show_value(&std::fs::read(&path).unwrap());
-        let keys: Vec<&String> = mine.as_object().unwrap().keys().collect();
-        if keys == ["code", "message"] {
-            assert_eq!(mine, program_value(&path), "{name}");
+        for shared in [false, true] {
+            let mine = show_value(&std::fs::read(&path).unwrap(), shared);
+            let keys: Vec<&String> = mine.as_object().unwrap().keys().collect();
+            if keys == ["code", "message"] {
+                assert_eq!(mine, program_value(&path, shared), "{name}");
+            }
         }
     }
-    let unknown = show_value(&std::fs::read(conformance().join("unknown_file.sample")).unwrap());
+    let unknown = show_value(
+        &std::fs::read(conformance().join("unknown_file.sample")).unwrap(),
+        false,
+    );
     assert_eq!(unknown["code"], "kind_not_known");
     assert_eq!(
         unknown["message"],
@@ -127,12 +154,14 @@ fn a_refused_file_gives_the_error_object_of_the_program() {
 #[test]
 fn the_limit_is_64_mib() {
     let limit = 64 * 1024 * 1024;
-    let over = show_value(&vec![0u8; limit + 1]);
-    assert_eq!(over["code"], "file_too_large");
-    assert_eq!(over["message"], "the file is larger than 64 MiB");
-    // exactly 64 MiB is not refused for its size
-    let at = show_value(&vec![0u8; limit]);
-    assert_ne!(at["code"], "file_too_large");
+    for shared in [false, true] {
+        let over = show_value(&vec![0u8; limit + 1], shared);
+        assert_eq!(over["code"], "file_too_large");
+        assert_eq!(over["message"], "the file is larger than 64 MiB");
+        // exactly 64 MiB is not refused for its size
+        let at = show_value(&vec![0u8; limit], shared);
+        assert_ne!(at["code"], "file_too_large");
+    }
 }
 
 fn forms(pattern: &[u8]) -> Vec<String> {
@@ -176,15 +205,62 @@ fn forms(pattern: &[u8]) -> Vec<String> {
     forms
 }
 
+/// The position of the first hidden range of a node in the image `name`, at least 16 bytes long, from the MANIFEST of
+/// the directory images.
+fn hidden_range_of(name: &str) -> usize {
+    let manifest: Value = serde_json::from_slice(
+        &std::fs::read(conformance().join("directory").join("MANIFEST.json")).unwrap(),
+    )
+    .unwrap();
+    manifest
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["file"] == name && e["type"] == "range" && e["place"] == "node")
+        .find(|e| e["length"].as_str().unwrap().parse::<usize>().unwrap() >= PLANT_BYTES.len())
+        .map(|e| e["position"].as_str().unwrap().parse().unwrap())
+        .unwrap_or_else(|| panic!("{name}: no hidden range"))
+}
+
+/// The image `name` with the known pattern written into its hidden range.
+fn planted_image(name: &str) -> Vec<u8> {
+    let mut img = std::fs::read(conformance().join("directory").join(name)).unwrap();
+    let at = hidden_range_of(name);
+    img[at..at + PLANT_BYTES.len()].copy_from_slice(PLANT_BYTES);
+    img
+}
+
 #[test]
 fn no_planted_pattern_shows_in_any_form() {
+    use hydra_pack::secret::render::{render, Audience, Options};
     for name in [
         "show_planted.sample",
         "show_secret_all.sample",
         "dir_secret_planted.sample",
+        "show_tables_hidden.sample",
     ] {
-        let img = std::fs::read(conformance().join("directory").join(name)).unwrap();
-        assert!(img.windows(16).any(|w| w == PLANT_BYTES) || name != "show_planted.sample");
+        let img = planted_image(name);
+        // the pattern is in the input
+        assert!(img.windows(16).any(|w| w == PLANT_BYTES), "{name}");
+        // the image whose channel node is hidden as a whole: the control renders it with the hidden marker off
+        // (local, reveal_hidden on) and the same search finds the pattern there
+        if name == "show_tables_hidden.sample" {
+            let file = parse_with_key(&img, &FIXED_KEY).unwrap();
+            let revealed = render(
+                &file.image,
+                Audience::Local,
+                &Options {
+                    reveal_hidden: true,
+                    hide_unknown_content: true,
+                },
+            )
+            .unwrap()
+            .to_string();
+            assert!(
+                forms(PLANT_BYTES).iter().any(|f| revealed.contains(f)),
+                "{name}: the control does not find the pattern"
+            );
+        }
         let sample = |n: &str| std::fs::read(conformance().join(n)).unwrap();
         let mut inputs = vec![img.clone()];
         for container in ["plain_valid.sample", "protected_valid.sample"] {
@@ -199,9 +275,15 @@ fn no_planted_pattern_shows_in_any_form() {
             inputs.push(build_with_image(&base, &img, &FIXED_KEY).unwrap());
         }
         for bytes in inputs {
-            let text = show_text(&bytes);
-            for f in forms(PLANT_BYTES) {
-                assert!(!text.contains(&f), "{name}: {f}");
+            for shared in [false, true] {
+                // the planted image is accepted, not refused; the one image of another variant is refused in both views
+                let value = show_value(&bytes, shared);
+                let accepted = value.get("file").is_some() && value.get("codeplug").is_some();
+                assert_eq!(accepted, name != "dir_secret_planted.sample", "{name}");
+                let text = value.to_string();
+                for f in forms(PLANT_BYTES) {
+                    assert!(!text.contains(&f), "{name}: {f}");
+                }
             }
         }
     }
@@ -213,39 +295,92 @@ fn an_error_holds_no_byte_of_the_input() {
     let mut bytes = b"NOTAFILE".to_vec();
     bytes.extend_from_slice(PLANT_BYTES);
     bytes.extend_from_slice(b"PLANTED-TEXT");
-    let text = show_text(&bytes);
-    assert!(!text.contains("PLANTED-TEXT"));
-    for f in forms(PLANT_BYTES) {
-        assert!(!text.contains(&f), "{f}");
+    for shared in [false, true] {
+        let text = show_text(&bytes, shared);
+        assert!(!text.contains("PLANTED-TEXT"));
+        for f in forms(PLANT_BYTES) {
+            assert!(!text.contains(&f), "{f}");
+        }
     }
 }
 
 #[test]
-fn the_function_takes_no_file_name_and_no_option() {
-    // the crate has one function for the page, with the bytes as its only parameter
+fn the_function_takes_the_bytes_and_the_flag_shared_and_no_other_option() {
+    // the crate has one function for the page, with the bytes and the flag as its only parameters
     let src = include_str!("../src/lib.rs");
     assert_eq!(src.matches("#[wasm_bindgen]").count(), 1);
-    assert!(src.contains("pub fn show(bytes: &[u8]) -> String"));
+    assert!(src.contains("pub fn show(bytes: &[u8], shared: bool) -> String"));
     assert!(!src.contains("Audience::Local"));
     assert!(!src.contains("reveal_hidden: true"));
     // the user names are in the product's module only
     assert!(!src.contains("HP7/HM7"));
 }
 
+/// The value of the constant `name` in the adapter source: the one text in single quotes after `const NAME =`.
+fn adapter_constant(adapter: &str, name: &str) -> String {
+    let at = adapter
+        .find(&format!("const {name} ="))
+        .unwrap_or_else(|| panic!("no constant {name}"));
+    let rest = &adapter[at..];
+    let start = rest.find('\'').unwrap() + 1;
+    let len = rest[start..].find('\'').unwrap();
+    rest[start..start + len].to_owned()
+}
+
+/// The text of `hydra show` for a value of the function.
+fn text_for(bytes: &[u8], shared: bool) -> Option<String> {
+    let value = show_value(bytes, shared);
+    Some(hydra_cli::show::text_of(
+        value.get("file")?,
+        &value["codeplug"],
+    ))
+}
+
 #[test]
-fn the_adapter_of_the_page_has_the_reason_lines_and_the_layout_name_that_show_has() {
+fn the_adapter_of_the_page_has_the_texts_of_the_product() {
+    let adapter = include_str!("../../app/src/adapter.ts");
+    // the lines of the product's text, from the documents of all synthetic files in both views
+    let (mut shared_lines, mut reasons) = (
+        std::collections::BTreeSet::new(),
+        std::collections::BTreeSet::new(),
+    );
+    for path in all_files() {
+        let bytes = std::fs::read(path).unwrap();
+        for shared in [false, true] {
+            let Some(text) = text_for(&bytes, shared) else {
+                continue;
+            };
+            for line in text.lines().map(str::trim) {
+                if line.starts_with("shared output") {
+                    shared_lines.insert(line.to_owned());
+                } else if line.starts_with("tables: none") || line.starts_with("tables: left out") {
+                    reasons.insert(line.to_owned());
+                }
+            }
+        }
+    }
+    // the shared line of a shared document, and the three reason lines: an unknown layout, the layout with tables in the
+    // shared view, and a known layout without tables
+    assert_eq!(shared_lines.len(), 1, "{shared_lines:?}");
+    assert_eq!(reasons.len(), 3, "{reasons:?}");
+    assert_eq!(
+        adapter_constant(adapter, "SHARED_LINE"),
+        *shared_lines.iter().next().unwrap()
+    );
+    let from_adapter: std::collections::BTreeSet<String> =
+        ["TABLES_NOT_KNOWN", "TABLES_LEFT_OUT", "TABLES_NONE"]
+            .iter()
+            .map(|n| adapter_constant(adapter, n))
+            .collect();
+    assert_eq!(from_adapter, reasons);
+    // the private line is the stderr line of a local `show` with the flag named as the switch of the page
+    assert_eq!(
+        adapter_constant(adapter, "PRIVATE_LINE"),
+        hydra_cli::show::LOCAL_NOTICE.replace("--shared", "the switch \"For another person\"")
+    );
+    // the layout names
     use hydra_pack::layout::DECLARATIONS;
     use hydra_pack::tables::has_tables;
-    let adapter = include_str!("../../app/src/adapter.ts");
-    for line in [
-        "tables: none (the layout is not known)",
-        "tables: left out of shared output",
-        "tables: none (the layout has no tables)",
-        "shared output: names, numbers and contacts are left out",
-    ] {
-        assert!(adapter.contains(line), "{line}");
-    }
-    // the one layout with tables has its user name in the adapter, and the words for the others are not tables
     let with_tables: Vec<&str> = DECLARATIONS
         .iter()
         .filter(|d| has_tables(d.id))
@@ -257,10 +392,52 @@ fn the_adapter_of_the_page_has_the_reason_lines_and_the_layout_name_that_show_ha
         "'{}'",
         hydra_web_wasm::names::layout_name("not_known")
     )));
-    // the reason line of `show` for a file of the layout without a known layout equals the adapter's
-    let text = hydra_cli::show::text_of(
-        &serde_json::json!({}),
-        &show_value(&std::fs::read(conformance().join("plain_valid.sample")).unwrap())["codeplug"],
-    );
-    assert!(text.contains("tables: none (the layout is not known)"));
+}
+
+/// The table of probe keys and hex values that joins the product and the adapter: the page-side test checks the
+/// adapter's own function against the same file.
+const PROBES: &str = include_str!("../../app/tests/hex-key-probes.json");
+
+#[test]
+fn the_hex_key_rule_of_the_product_gives_the_table_of_probes() {
+    use hydra_cli::show::is_hex_key;
+    let table: Value = serde_json::from_str(PROBES).unwrap();
+    let keys = table["keys"].as_array().unwrap();
+    assert!(keys.iter().any(|e| e["hex"] == true) && keys.iter().any(|e| e["hex"] == false));
+    for e in keys {
+        let key = e["key"].as_str().unwrap();
+        assert_eq!(is_hex_key(key), e["hex"].as_bool().unwrap(), "key {key:?}");
+    }
+    // the product's own words of the rule are in the table, with their variants
+    // the words are read from the source of the product's rule, so a new word there must be in the table too
+    let source = include_str!("../../../product/src/show.rs");
+    let body = source
+        .split("pub fn is_hex_key")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}").next())
+        .expect("the product's rule is found");
+    let words: Vec<&str> = body.split('"').skip(1).step_by(2).collect();
+    assert!(words.len() >= 3, "words of the rule: {words:?}");
+    for word in words {
+        for probe in [
+            word.to_owned(),
+            format!("x{word}"),
+            format!("{word}x"),
+            word.to_uppercase(),
+            word.trim_start_matches('_').to_owned(),
+        ] {
+            assert!(
+                keys.iter().any(|e| e["key"] == probe.as_str()),
+                "the table has no probe {probe:?}"
+            );
+        }
+    }
+    // the form of a hex value: `[hex, N bytes]` with N = length / 2, rounded down
+    for e in table["lengths"].as_array().unwrap() {
+        let hex = e["hex"].as_str().unwrap();
+        let n = e["bytes"].as_u64().unwrap();
+        let doc = serde_json::json!({"layout": "x", "audience": "local", "probe": {"hex": hex}});
+        let text = hydra_cli::show::text_of(&serde_json::json!({}), &doc);
+        assert!(text.contains(&format!("[hex, {n} bytes]")), "{text}");
+    }
 }
