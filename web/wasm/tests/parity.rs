@@ -409,7 +409,16 @@ fn the_hex_key_rule_of_the_product_gives_the_table_of_probes() {
         assert_eq!(is_hex_key(key), e["hex"].as_bool().unwrap(), "key {key:?}");
     }
     // the product's own words of the rule are in the table, with their variants
-    for word in ["hex", "_hex", "after_terminator"] {
+    // the words are read from the source of the product's rule, so a new word there must be in the table too
+    let source = include_str!("../../../product/src/show.rs");
+    let body = source
+        .split("pub fn is_hex_key")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}").next())
+        .expect("the product's rule is found");
+    let words: Vec<&str> = body.split('"').skip(1).step_by(2).collect();
+    assert!(words.len() >= 3, "words of the rule: {words:?}");
+    for word in words {
         for probe in [
             word.to_owned(),
             format!("x{word}"),
