@@ -1,4 +1,4 @@
-// The adapter of the page: it maps the object of `hydra show --json` or `hydra show --shared --json` to what the views of
+// The adapter of the page: it maps the object of the local or the shared view of `hydra show --json` to what the views of
 // rigpack-ui take, and holds the logic of the product's read-only Tables view. The
 // kit's views read a session state that a kit session fills. The page creates no session (the kit session opens a file
 // with a lossless export and has no shared audience), so this module builds the state itself. Every mapping closes one
@@ -98,9 +98,9 @@ export const SHARED_LINE = 'shared output: names, numbers and contacts are left 
 const LAYOUT_NOT_KNOWN = 'not known';
 const LAYOUT_WITH_TABLES = 'HP7/HM7';
 
-/** The line of a local view: the stderr line of `hydra show`. */
+/** The line of a local view: the stderr line of `hydra show`, with the switch of the page in place of the flag. */
 export const PRIVATE_LINE =
-  'note: this output is private: it holds names and contacts; --shared makes output for another person';
+  'note: this output is private: it holds names and contacts; the switch "For another person" makes output for another person';
 
 /**
  * The reason line for the tables, as `hydra show` gives it when the document has no tables. The shared audience leaves
@@ -251,7 +251,7 @@ function isMarker(v: unknown): boolean {
   return Object.keys(m).length === 1 && m.redacted === true;
 }
 
-/** A key whose text is bytes in hex: `hex`, a key that ends in `_hex`, and `after_terminator`. */
+/** A key whose text is bytes in hex: `hex`, a key that ends in `_hex`, and `after_terminator` (the rule of the product). */
 function isHexKey(key: string): boolean {
   return key === 'hex' || key.endsWith('_hex') || key === 'after_terminator';
 }

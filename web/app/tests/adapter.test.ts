@@ -90,6 +90,9 @@ describe('the adapter', () => {
   it('gives the private line and no left-out line in the local view', () => {
     const local = (layout: string) =>
       modelOf('a', new Uint8Array(0), object(layout, 'local')).st.inputReport?.notes ?? [];
+    expect(PRIVATE_LINE).toBe(
+      'note: this output is private: it holds names and contacts; the switch "For another person" makes output for another person',
+    );
     expect(local('not known')).toContain(PRIVATE_LINE);
     expect(local('not known')).not.toContain(SHARED_LINE);
     expect(local('not known')).toContain(TABLES_NOT_KNOWN);

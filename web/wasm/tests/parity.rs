@@ -205,16 +205,62 @@ fn forms(pattern: &[u8]) -> Vec<String> {
     forms
 }
 
+/// The position of the first hidden range of a node in the image `name`, at least 16 bytes long, from the MANIFEST of
+/// the directory images.
+fn hidden_range_of(name: &str) -> usize {
+    let manifest: Value = serde_json::from_slice(
+        &std::fs::read(conformance().join("directory").join("MANIFEST.json")).unwrap(),
+    )
+    .unwrap();
+    manifest
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["file"] == name && e["type"] == "range" && e["place"] == "node")
+        .find(|e| e["length"].as_str().unwrap().parse::<usize>().unwrap() >= PLANT_BYTES.len())
+        .map(|e| e["position"].as_str().unwrap().parse().unwrap())
+        .unwrap_or_else(|| panic!("{name}: no hidden range"))
+}
+
+/// The image `name` with the known pattern written into its hidden range.
+fn planted_image(name: &str) -> Vec<u8> {
+    let mut img = std::fs::read(conformance().join("directory").join(name)).unwrap();
+    let at = hidden_range_of(name);
+    img[at..at + PLANT_BYTES.len()].copy_from_slice(PLANT_BYTES);
+    img
+}
+
 #[test]
 fn no_planted_pattern_shows_in_any_form() {
+    use hydra_pack::secret::render::{render, Audience, Options};
     for name in [
         "show_planted.sample",
         "show_secret_all.sample",
         "dir_secret_planted.sample",
         "show_tables_hidden.sample",
     ] {
-        let img = std::fs::read(conformance().join("directory").join(name)).unwrap();
-        assert!(img.windows(16).any(|w| w == PLANT_BYTES) || name != "show_planted.sample");
+        let img = planted_image(name);
+        // the pattern is in the input
+        assert!(img.windows(16).any(|w| w == PLANT_BYTES), "{name}");
+        // the image whose channel node is hidden as a whole: the control renders it with the hidden marker off
+        // (local, reveal_hidden on) and the same search finds the pattern there
+        if name == "show_tables_hidden.sample" {
+            let file = parse_with_key(&img, &FIXED_KEY).unwrap();
+            let revealed = render(
+                &file.image,
+                Audience::Local,
+                &Options {
+                    reveal_hidden: true,
+                    hide_unknown_content: true,
+                },
+            )
+            .unwrap()
+            .to_string();
+            assert!(
+                forms(PLANT_BYTES).iter().any(|f| revealed.contains(f)),
+                "{name}: the control does not find the pattern"
+            );
+        }
         let sample = |n: &str| std::fs::read(conformance().join(n)).unwrap();
         let mut inputs = vec![img.clone()];
         for container in ["plain_valid.sample", "protected_valid.sample"] {
@@ -230,7 +276,11 @@ fn no_planted_pattern_shows_in_any_form() {
         }
         for bytes in inputs {
             for shared in [false, true] {
-                let text = show_text(&bytes, shared);
+                // the planted image is accepted, not refused; the one image of another variant is refused in both views
+                let value = show_value(&bytes, shared);
+                let accepted = value.get("file").is_some() && value.get("codeplug").is_some();
+                assert_eq!(accepted, name != "dir_secret_planted.sample", "{name}");
+                let text = value.to_string();
                 for f in forms(PLANT_BYTES) {
                     assert!(!text.contains(&f), "{name}: {f}");
                 }
@@ -266,20 +316,84 @@ fn the_function_takes_the_bytes_and_the_flag_shared_and_no_other_option() {
     assert!(!src.contains("HP7/HM7"));
 }
 
+/// The value of the constant `name` in the adapter source: the one text in single quotes after `const NAME =`.
+fn adapter_constant(adapter: &str, name: &str) -> String {
+    let at = adapter
+        .find(&format!("const {name} ="))
+        .unwrap_or_else(|| panic!("no constant {name}"));
+    let rest = &adapter[at..];
+    let start = rest.find('\'').unwrap() + 1;
+    let len = rest[start..].find('\'').unwrap();
+    rest[start..start + len].to_owned()
+}
+
+/// The text of `hydra show` for a value of the function.
+fn text_for(bytes: &[u8], shared: bool) -> Option<String> {
+    let value = show_value(bytes, shared);
+    Some(hydra_cli::show::text_of(
+        value.get("file")?,
+        &value["codeplug"],
+    ))
+}
+
+/// The quoted texts in the body of the function `name` of the adapter.
+fn literals_in_function(src: &str, name: &str) -> Vec<String> {
+    let at = src.find(&format!("function {name}(")).unwrap();
+    let body = &src[at..];
+    let end = body.find("\n}\n").unwrap();
+    body[..end]
+        .split('\'')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
 #[test]
-fn the_adapter_of_the_page_has_the_reason_lines_and_the_layout_name_that_show_has() {
+fn the_adapter_of_the_page_has_the_texts_of_the_product() {
+    let adapter = include_str!("../../app/src/adapter.ts");
+    // the lines of the product's text, from the documents of all synthetic files in both views
+    let (mut shared_lines, mut reasons) = (
+        std::collections::BTreeSet::new(),
+        std::collections::BTreeSet::new(),
+    );
+    for path in all_files() {
+        let bytes = std::fs::read(path).unwrap();
+        for shared in [false, true] {
+            let Some(text) = text_for(&bytes, shared) else {
+                continue;
+            };
+            for line in text.lines().map(str::trim) {
+                if line.starts_with("shared output") {
+                    shared_lines.insert(line.to_owned());
+                } else if line.starts_with("tables: none") || line.starts_with("tables: left out") {
+                    reasons.insert(line.to_owned());
+                }
+            }
+        }
+    }
+    // the shared line of a shared document, and the three reason lines: an unknown layout, the layout with tables in the
+    // shared view, and a known layout without tables
+    assert_eq!(shared_lines.len(), 1, "{shared_lines:?}");
+    assert_eq!(reasons.len(), 3, "{reasons:?}");
+    assert_eq!(
+        adapter_constant(adapter, "SHARED_LINE"),
+        *shared_lines.iter().next().unwrap()
+    );
+    let from_adapter: std::collections::BTreeSet<String> =
+        ["TABLES_NOT_KNOWN", "TABLES_LEFT_OUT", "TABLES_NONE"]
+            .iter()
+            .map(|n| adapter_constant(adapter, n))
+            .collect();
+    assert_eq!(from_adapter, reasons);
+    // the private line is the stderr line of a local `show` with the flag named as the switch of the page
+    assert_eq!(
+        adapter_constant(adapter, "PRIVATE_LINE"),
+        hydra_cli::show::LOCAL_NOTICE.replace("--shared", "the switch \"For another person\"")
+    );
+    // the layout names
     use hydra_pack::layout::DECLARATIONS;
     use hydra_pack::tables::has_tables;
-    let adapter = include_str!("../../app/src/adapter.ts");
-    for line in [
-        "tables: none (the layout is not known)",
-        "tables: left out of shared output",
-        "tables: none (the layout has no tables)",
-        "shared output: names, numbers and contacts are left out",
-    ] {
-        assert!(adapter.contains(line), "{line}");
-    }
-    // the one layout with tables has its user name in the adapter, and the words for the others are not tables
     let with_tables: Vec<&str> = DECLARATIONS
         .iter()
         .filter(|d| has_tables(d.id))
@@ -291,13 +405,66 @@ fn the_adapter_of_the_page_has_the_reason_lines_and_the_layout_name_that_show_ha
         "'{}'",
         hydra_web_wasm::names::layout_name("not_known")
     )));
-    // the reason line of `show` for a file of the layout without a known layout equals the adapter's
-    let text = hydra_cli::show::text_of(
-        &serde_json::json!({}),
-        &show_value(
-            &std::fs::read(conformance().join("plain_valid.sample")).unwrap(),
-            true,
-        )["codeplug"],
-    );
-    assert!(text.contains("tables: none (the layout is not known)"));
+}
+
+#[test]
+fn the_hex_key_rule_of_the_adapter_is_the_rule_of_the_product() {
+    use hydra_cli::show::is_hex_key;
+    let adapter = include_str!("../../app/src/adapter.ts");
+    let product = include_str!("../../../product/src/show.rs");
+    // the adapter's key set: keys it compares for equality and the endings it tests, read from its function
+    let body = {
+        let at = adapter.find("function isHexKey(").unwrap();
+        let end = adapter[at..].find("\n}\n").unwrap();
+        &adapter[at..at + end]
+    };
+    let lits = literals_in_function(adapter, "isHexKey");
+    let (mut exact, mut endings) = (Vec::new(), Vec::new());
+    for l in &lits {
+        if body.contains(&format!("endsWith('{l}')")) {
+            endings.push(l.clone());
+        } else {
+            exact.push(l.clone());
+        }
+    }
+    let by_adapter =
+        |k: &str| exact.iter().any(|e| e == k) || endings.iter().any(|e| k.ends_with(e.as_str()));
+    // the product's own words of the rule join the probe
+    let at = product.find("pub fn is_hex_key(").unwrap();
+    let product_body = &product[at..at + product[at..].find("\n}\n").unwrap()];
+    let mut words: Vec<String> = product_body
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    words.extend(lits.iter().cloned());
+    let mut probes: Vec<String> = vec![
+        String::new(),
+        "name".into(),
+        "text".into(),
+        "value".into(),
+        "label".into(),
+    ];
+    for w in &words {
+        probes.push(w.clone());
+        probes.push(format!("x{w}"));
+        probes.push(format!("{w}x"));
+        probes.push(format!("x{}", w.trim_start_matches('_')));
+        probes.push(format!("{}{}", "node", w));
+        probes.push(w.to_uppercase());
+    }
+    for k in &probes {
+        assert_eq!(is_hex_key(k), by_adapter(k), "key {k:?}");
+    }
+    assert!(!words.is_empty() && is_hex_key("hex") && is_hex_key("after_terminator"));
+    // the form of a hex value: the product gives `[hex, N bytes]` with N = length / 2 (rounded down)
+    for (hex, n) in [("aabbcc", 3), ("abcde", 2), ("", 0)] {
+        let doc = serde_json::json!({"layout": "x", "audience": "local", "probe": {"hex": hex}});
+        let text = hydra_cli::show::text_of(&serde_json::json!({}), &doc);
+        assert!(text.contains(&format!("[hex, {n} bytes]")), "{text}");
+    }
+    let at = adapter.find("isHexKey(key) ? `").unwrap() + "isHexKey(key) ? `".len();
+    let template = &adapter[at..at + adapter[at..].find('`').unwrap()];
+    assert_eq!(template, "[hex, ${Math.floor(v.length / 2)} bytes]");
 }

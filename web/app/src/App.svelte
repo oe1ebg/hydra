@@ -63,9 +63,16 @@
 <main>
   <h1>hydra</h1>
   <p>
-    Choose a codeplug file of the vendor software or an image saved by hydra. The page shows the file facts, the layout and the
-    findings and the tables. The view is local: it holds names and contacts. Use the switch to see the shared view, which leaves names, numbers and contacts out. The file stays in your browser, and the page does not
-    connect to a radio.
+    Choose a codeplug file of the vendor software or an image saved by hydra. The page shows the file facts, the layout, the
+    findings and the tables.
+    {#if shared}
+      The view is shared: names, numbers and contacts are left out. Turn off the switch "For another person" to get the
+      local view.
+    {:else}
+      The view is local: it holds names and contacts. Turn on the switch "For another person" to get the shared view, which
+      leaves names, numbers and contacts out.
+    {/if}
+    The file stays in your browser, and the page does not connect to a radio.
   </p>
   <label>
     File

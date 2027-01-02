@@ -132,7 +132,9 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>, Refusal> {
 
 // ---- the text ---------------------------------------------------------------------------------------------------------
 
-fn is_hex_key(key: &str) -> bool {
+/// A key whose text is bytes in hex: the text shows it as a byte count. The page adapter has the same rule and a test
+/// compares the two.
+pub fn is_hex_key(key: &str) -> bool {
     key == "hex" || key.ends_with("_hex") || key == "after_terminator"
 }
 

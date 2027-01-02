@@ -18,6 +18,40 @@ function fileOf(name: string, bytes: Uint8Array): File {
   return new File([bytes as BlobPart], name);
 }
 
+/** The known pattern that the tests write into a hidden range, and the forms in which it could show up. */
+const PATTERN = Uint8Array.from([0xc1, 0x5a, 0x7e, 0x90, 0xb3, 0xd2, 0xf4, 0xa6, 0xe8, 0x09, 0x1b, 0x2c, 0x3d, 0x4e, 0x5f, 0x60]);
+
+function formsOf(pattern: Uint8Array): string[] {
+  const hexes = [...pattern].map((b) => b.toString(16).padStart(2, '0'));
+  const hex = hexes.join('');
+  const spaced = hexes.join(' ');
+  const forms = [hex, hex.toUpperCase(), spaced, spaced.toUpperCase(), [...pattern].join(','), [...pattern].join(', ')];
+  // base64 at each of the three alignments: the middle part is the same for any neighbour bytes
+  for (let lead = 0; lead < 3; lead++) {
+    const data = [...new Array<number>(lead).fill(0), ...pattern];
+    const s = btoa(String.fromCharCode(...data)).replace(/=+$/, '');
+    const skip = Math.ceil((lead * 8) / 6);
+    forms.push(s.slice(skip + 1, s.length - 1));
+  }
+  return forms;
+}
+const FORMS = formsOf(PATTERN);
+
+function contains(bytes: Uint8Array, pattern: Uint8Array): boolean {
+  for (let i = 0; i + pattern.length <= bytes.length; i++) {
+    if (pattern.every((b, j) => bytes[i + j] === b)) return true;
+  }
+  return false;
+}
+
+/** The position of the first hidden range of a node, at least 16 bytes long, in the MANIFEST of the directory images. */
+function hiddenRangeOf(file: string): number {
+  const manifest = JSON.parse(new TextDecoder().decode(readFileSync(pathOf('../../../conformance/directory/MANIFEST.json')))) as Record<string, string>[];
+  const range = manifest.find((e) => e.file === file && e.type === 'range' && e.place === 'node' && Number(e.length) >= PATTERN.length);
+  if (!range) throw new Error(`no hidden range for ${file}`);
+  return Number(range.position);
+}
+
 async function choose(file: File, run: (bytes: Uint8Array, shared: boolean) => ShowResult): Promise<HTMLElement> {
   const view = render(App, { load: async () => run });
   const input = view.container.querySelector('input[type=file]') as HTMLInputElement;
@@ -26,7 +60,9 @@ async function choose(file: File, run: (bytes: Uint8Array, shared: boolean) => S
 }
 
 const SHARED_LINE = 'shared output: names, numbers and contacts are left out';
-const PRIVATE_LINE = 'this output is private';
+const PRIVATE_LINE =
+  'note: this output is private: it holds names and contacts; the switch "For another person" makes output for another person';
+const TABLES_NOT_KNOWN = 'tables: none (the layout is not known)';
 
 /** Turn the switch "For another person" and wait for the page. */
 async function toggle(page: HTMLElement): Promise<void> {
@@ -107,18 +143,93 @@ describe('the page', () => {
   });
 
   it('shows no planted pattern and no hex digit of a key in either view', async () => {
-    for (const name of ['show_tables_hidden.sample', 'show_planted.sample', 'show_secret_all.sample']) {
-      const page = await choose(fileOf('h.bin', conformance(`directory/${name}`)), wasmShow);
-      await waitFor(() => expect(page.textContent).toContain('h.bin'));
-      for (const view of [0, 1]) {
-        if (view === 1) await toggle(page);
-        await waitFor(() => expect(page.textContent).toContain(view === 1 ? SHARED_LINE : PRIVATE_LINE));
-        const html = page.innerHTML.toLowerCase();
-        expect(html).not.toContain('c15a7e90b3d2f4a6e8091b2c3d4e5f60');
-        expect(html).not.toContain('c1 5a 7e 90 b3 d2 f4 a6');
+    // the pattern goes into memory, into the hidden range of the node that is hidden as a whole (from the MANIFEST)
+    const image = Uint8Array.from(conformance('directory/show_tables_hidden.sample'));
+    const at = hiddenRangeOf('show_tables_hidden.sample');
+    image.set(PATTERN, at);
+    expect(contains(image, PATTERN)).toBe(true);
+    const found = (page: HTMLElement): string[] => {
+      const haystack = [page.innerHTML, page.textContent ?? ''];
+      return FORMS.filter((f) => haystack.some((h) => h.includes(f)));
+    };
+    const page = await choose(fileOf('h.bin', image), wasmShow);
+    await waitFor(() => expect(page.textContent).toContain('h.bin'));
+    expect(page.querySelectorAll('section.tables').length).toBeGreaterThan(0);
+    expect(found(page)).toEqual([]);
+    await toggle(page);
+    await waitFor(() => expect(page.textContent).toContain(SHARED_LINE));
+    expect(found(page)).toEqual([]);
+    cleanup();
+    // control: the same page with a document where each hidden marker holds the pattern as text, under a key that is not
+    // a hex key: the same search finds the pattern, so the test fails when the hidden marker is switched off
+    const hex = FORMS[0];
+    const reveal = (v: unknown): unknown => {
+      if (Array.isArray(v)) return v.map(reveal);
+      if (typeof v === 'object' && v !== null) {
+        const o = v as Record<string, unknown>;
+        if (Object.keys(o).length === 1 && o.redacted === true) return hex;
+        return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, reveal(x)]));
       }
-      cleanup();
+      return v;
+    };
+    const revealed = await choose(fileOf('h.bin', image), (b, shared) => reveal(wasmShow(b, shared)) as ShowResult);
+    await waitFor(() => expect(revealed.textContent).toContain('h.bin'));
+    expect(found(revealed)).toContain(hex);
+  });
+
+  it('shows no tables and the reason line for a file whose layout is not known, in both views', async () => {
+    const page = await choose(fileOf('u.bin', conformance('directory/show_unknown.sample')), wasmShow);
+    await waitFor(() => expect(page.textContent).toContain('u.bin'));
+    let text = page.textContent ?? '';
+    expect(page.querySelectorAll('section.tables')).toHaveLength(0);
+    expect(text).toContain(TABLES_NOT_KNOWN);
+    expect(text).toContain(PRIVATE_LINE);
+    expect(text).not.toContain(SHARED_LINE);
+    await toggle(page);
+    await waitFor(() => expect(page.textContent).toContain(SHARED_LINE));
+    text = page.textContent ?? '';
+    expect(page.querySelectorAll('section.tables')).toHaveLength(0);
+    expect(text).toContain(TABLES_NOT_KNOWN);
+    expect(text).not.toContain(PRIVATE_LINE);
+  });
+
+  it('the intro and the private line fit the chosen view and name the switch, not a command flag', async () => {
+    const introOf = (page: HTMLElement): string => page.querySelector('main > p')?.textContent?.replace(/\s+/g, ' ') ?? '';
+    // before any file: the local view
+    const start = render(App, { load: async () => wasmShow });
+    let intro = introOf(start.container);
+    expect(intro).toContain('The view is local');
+    expect(intro).not.toContain('The view is shared');
+    cleanup();
+    const page = await choose(fileOf('saved.bin', conformance('directory/show_tables_basic.sample')), wasmShow);
+    await waitFor(() => expect(page.textContent).toContain('saved.bin'));
+    intro = introOf(page);
+    expect(intro).toContain('The view is local');
+    expect(intro).toContain('it holds names and contacts');
+    expect(intro).toContain('switch "For another person"');
+    expect(intro).not.toContain('The view is shared');
+    expect(intro).toContain('stays in your browser');
+    expect(intro).toContain('does not connect to a radio');
+    expect((page.textContent ?? '').split(PRIVATE_LINE)).toHaveLength(2);
+    await toggle(page);
+    await waitFor(() => expect(page.textContent).toContain(SHARED_LINE));
+    intro = introOf(page);
+    expect(intro).toContain('The view is shared');
+    expect(intro).toContain('names, numbers and contacts are left out');
+    expect(intro).toContain('switch "For another person"');
+    expect(intro).not.toContain('The view is local');
+    expect(intro).toContain('stays in your browser');
+    expect(page.textContent).not.toContain(PRIVATE_LINE);
+    for (const view of [0, 1]) {
+      if (view === 1) await toggle(page);
+      await waitFor(() => expect(page.textContent).toContain(view === 1 ? PRIVATE_LINE : SHARED_LINE));
+      // no text of the page holds a command flag
+      expect(page.textContent).not.toMatch(/(^|\s)--/);
+      expect(page.innerHTML).not.toContain('--shared');
     }
+    intro = introOf(page);
+    expect(intro).toContain('The view is local');
+    expect(intro).not.toContain('The view is shared');
   });
 
   it('shows an unknown-bytes entry by place and length and no content', async () => {
