@@ -421,4 +421,81 @@ describe('the example file', () => {
       }
     }
   });
+
+  it('a file chosen while the example loads stays on the page', async () => {
+    let release: (r: Response) => void = () => {};
+    const stub = stubFetch(() => new Promise<Response>((resolve) => void (release = resolve)));
+    try {
+      const view = render(App, { load: async () => wasmShow });
+      const page = view.container;
+      await press(page);
+      const input = page.querySelector('input[type=file]') as HTMLInputElement;
+      await fireEvent.change(input, { target: { files: [fileOf('mine.bin', conformance(SAMPLE))] } });
+      await waitFor(() => expect(page.textContent).toContain('mine.bin'));
+      release(new Response(conformance(SAMPLE) as BlobPart));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(page.textContent).toContain('mine.bin');
+      expect(page.textContent).not.toContain('generated-example.sample');
+      expect(page.textContent).not.toContain(EXAMPLE_NOTICE);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('the notice is never shown over a chosen file', async () => {
+    const stub = stubFetch(sampleResponse);
+    try {
+      const view = render(App, { load: async () => wasmShow });
+      const page = view.container;
+      let releaseRead: (b: ArrayBuffer) => void = () => {};
+      const file = fileOf('mine.bin', conformance(SAMPLE));
+      file.arrayBuffer = () => new Promise<ArrayBuffer>((resolve) => void (releaseRead = resolve));
+      const input = page.querySelector('input[type=file]') as HTMLInputElement;
+      await fireEvent.change(input, { target: { files: [file] } });
+      await press(page);
+      await waitFor(() => expect(page.textContent).toContain('generated-example.sample'));
+      releaseRead(conformance(SAMPLE).slice().buffer as ArrayBuffer);
+      await new Promise((r) => setTimeout(r, 50));
+      const shows = page.textContent ?? '';
+      expect(shows.includes('mine.bin') && shows.includes(EXAMPLE_NOTICE)).toBe(false);
+      expect(shows).toContain('generated-example.sample');
+      await waitFor(() => expect(page.textContent).toContain(EXAMPLE_NOTICE));
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('a failed show of the example shows the failure and no notice', async () => {
+    const stub = stubFetch(sampleResponse);
+    try {
+      const view = render(App, {
+        load: async () => () => {
+          throw new Error('broken');
+        },
+      });
+      await press(view.container);
+      await waitFor(() => expect(view.container.querySelector('[role=alert]')).not.toBeNull());
+      expect(view.container.textContent).not.toContain(EXAMPLE_NOTICE);
+      expect(view.container.querySelectorAll('section.tables')).toHaveLength(0);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('pressing the example button clears the file chooser', async () => {
+    const stub = stubFetch(sampleResponse);
+    try {
+      const view = render(App, { load: async () => wasmShow });
+      const page = view.container;
+      const input = page.querySelector('input[type=file]') as HTMLInputElement;
+      await fireEvent.change(input, { target: { files: [fileOf('mine.bin', conformance(SAMPLE))] } });
+      await waitFor(() => expect(page.textContent).toContain('mine.bin'));
+      await press(page);
+      await waitFor(() => expect(page.textContent).toContain('generated-example.sample'));
+      expect(input.value).toBe('');
+      await waitFor(() => expect(page.textContent).toContain(EXAMPLE_NOTICE));
+    } finally {
+      stub.restore();
+    }
+  });
 });
