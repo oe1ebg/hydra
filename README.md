@@ -64,15 +64,17 @@ After a failed run or Ctrl-C of `radio-info`, disconnect the radio or switch it 
 answer can stay in the radio and make the next runs fail too. The program sends no frame that ends the connection, so it
 leaves the radio connected after every run, also after a good one.
 
-`hydra radio-read OUT` reads the codeplug of a connected radio of the series HP7/HM7 and saves it to the new file OUT.
-It never overwrites a file. A model that is tested with hydra needs no flag. A model that is not tested with hydra yet
+`hydra radio-read [OUT]` reads the codeplug of a connected radio of the series HP7/HM7 and saves it to the new file OUT.
+With no OUT, it saves to `<MODEL>.img` in the current folder (for example `HP785.img`), or to `<MODEL>_2.img` up to
+`<MODEL>_99.img` when a name is taken. It never overwrites a file. A model that is tested with hydra needs no flag. A model that is not tested with hydra yet
 is read only with `--allow-untested-model`. The packed stream is kept only with `--keep-packed`. The files can hold
 passwords, keys and the serial number: keep them private. Ctrl-C waits for the radio, then stops the read. After Ctrl-C,
 follow the message of the program: either "The radio can be used normally." or "Switch the radio off and on before you
 use it again." The command sends the ten read-only frames of the read allowlist and writes nothing to the radio.
 
 ```sh
-cargo run -p hydra -- radio-read codeplug.img                         # a model that is tested with hydra
+cargo run -p hydra -- radio-read                                      # a model that is tested with hydra, default file name
+cargo run -p hydra -- radio-read codeplug.img                         # the same, with a file name of your choice
 cargo run -p hydra -- radio-read codeplug.img --allow-untested-model  # a model that is not tested with hydra yet
 ```
 

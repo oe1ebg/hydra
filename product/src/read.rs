@@ -1,5 +1,6 @@
-//! The command `radio-read OUT` (capability `codeplug-read`): read the codeplug of the connected radio of the series
-//! HP7/HM7 and write the bare image to OUT.
+//! The command `radio-read [OUT]` (capability `codeplug-read`): read the codeplug of the connected radio of the series
+//! HP7/HM7 and write the bare image to OUT. With no OUT, the image goes to `<MODEL>.img` in the current folder, or to
+//! `<MODEL>_2.img` up to `<MODEL>_99.img` when a name is taken.
 //!
 //! The command checks OUT before it opens a device, and never overwrites a file. The kit's driver saves the packed
 //! stream and its sidecar in a backup folder: by default a new private folder in the system temporary folder, removed
@@ -17,7 +18,8 @@ use rigpack_io::PacketOpener;
 use serde_json::{json, Value};
 
 use crate::names;
-use hydra_pack::read::{read_codeplug, CodeplugRead, ReadError, ReadOptions, UsbSettings};
+use hydra_pack::identity::RadioIdentity;
+use hydra_pack::read::{read_codeplug_checked, CodeplugRead, ReadError, ReadOptions, UsbSettings};
 
 /// The notice about the content of the file.
 pub const NOTICE: &str =
@@ -30,8 +32,9 @@ static ARGS: [ArgSpec; 3] = [
     ArgSpec::positional(
         "out",
         rigpack_cli::ValueType::Path,
-        "The new file for the codeplug; it must not exist",
-    ),
+        "The new file for the codeplug; it must not exist. Without OUT: <MODEL>.img in the current folder",
+    )
+    .optional(),
     ArgSpec::flag(
         "allow-untested-model",
         "Read a model that is not tested with hydra yet (this run only; a radio whose series is not known is refused)",
@@ -44,7 +47,7 @@ static ARGS: [ArgSpec; 3] = [
 
 static SPEC: CommandSpec = CommandSpec {
     name: "radio-read",
-    help: "Read the codeplug of the connected radio and save it to OUT (read-only; Ctrl-C waits for the radio and then stops the read)",
+    help: "Read the codeplug of the connected radio and save it to OUT or to a default file name (read-only; Ctrl-C waits for the radio and then stops the read)",
     args: &ARGS,
     rest: false,
 };
@@ -272,6 +275,46 @@ fn write_new(path: &Path, image: &[u8]) -> Result<(), WriteFailure> {
     write_new_with(path, image, |file| file, &|p| std::fs::remove_file(p))
 }
 
+/// The file name of the default image: `<MODEL>.img`, then `<MODEL>_2.img` up to `<MODEL>_99.img`.
+fn default_name(model: &str, n: usize) -> PathBuf {
+    if n <= 1 {
+        PathBuf::from(format!("{model}.img"))
+    } else {
+        PathBuf::from(format!("{model}_{n}.img"))
+    }
+}
+
+/// The first counter from `from` to 99 whose default name has no entry (also no dangling symbolic link).
+fn first_free(model: &str, from: usize) -> Option<usize> {
+    (from..=99).find(|n| {
+        matches!(
+            std::fs::symlink_metadata(default_name(model, *n)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound
+        )
+    })
+}
+
+/// The end of the write of a default name.
+enum Saved {
+    Path(PathBuf),
+    /// Every name from the counter to 99 is taken.
+    Taken,
+    Failed(PathBuf, WriteFailure),
+}
+
+/// Write `image` to the first default name from `start` that the exclusive create accepts.
+fn write_default(model: &str, start: usize, image: &[u8]) -> Saved {
+    for n in start..=99 {
+        let path = default_name(model, n);
+        match write_new(&path, image) {
+            Ok(()) => return Saved::Path(path),
+            Err(f) if f.kind == std::io::ErrorKind::AlreadyExists && !f.partial_stays => {}
+            Err(f) => return Saved::Failed(path, f),
+        }
+    }
+    Saved::Taken
+}
+
 /// The error text of a failed write of OUT. It names the kept stream only when `packed` is given.
 fn write_failed_message(out: &Path, failure: &WriteFailure, packed: Option<&Path>) -> String {
     let mut message = format!(
@@ -407,6 +450,9 @@ fn read_failed(call: &mut Call, error: &ReadError, keep: bool) -> u8 {
                 4,
             );
         }
+        ReadError::Refused(message) => {
+            return refused(call, "out-exists", message, &[], 1);
+        }
         ReadError::Untested { model, .. } => {
             return refused_with(
                 call,
@@ -450,20 +496,21 @@ impl Extension for RadioRead {
     }
 
     fn run_radio(&self, call: &mut Call, io: &mut RadioIo) -> u8 {
-        let Some(out) = call.values.one("out").map(PathBuf::from) else {
-            return refused(call, "usage", "OUT is missing", &[], 2);
-        };
+        let out = call.values.one("out").map(PathBuf::from);
         let (allow, keep) = (
             call.values.flag("allow-untested-model"),
             call.values.flag("keep-packed"),
         );
-        // OUT is checked before a device is opened, and a file that exists is never overwritten.
-        if std::fs::symlink_metadata(&out).is_ok() {
-            let detail = format!("{} exists; it is not overwritten", out.display());
-            let message = names::msg_out_exists(&out.display().to_string());
-            return refused_with(call, "out-exists", &message, Some(&detail), &[], 1);
+        // OUT (or the current folder, with no OUT) is checked before a device is opened, and a file that exists is
+        // never overwritten.
+        if let Some(out) = &out {
+            if std::fs::symlink_metadata(out).is_ok() {
+                let detail = format!("{} exists; it is not overwritten", out.display());
+                let message = names::msg_out_exists(&out.display().to_string());
+                return refused_with(call, "out-exists", &message, Some(&detail), &[], 1);
+            }
         }
-        if let Err(message) = check_parent(&out) {
+        if let Err(message) = check_parent(out.as_deref().unwrap_or(Path::new("."))) {
             return refused(call, "out-folder", &message, &[], 1);
         }
         let RadioIo {
@@ -497,7 +544,21 @@ impl Extension for RadioRead {
         };
         let _ = writeln!(call.err, "reading the radio: identify, then the codeplug");
         let mut open = |settings: &UsbSettings| -> Box<dyn PacketOpener> { maker(settings) };
-        let result = read_codeplug(
+        // With no OUT, the hook chooses the default name after the checks of the pack and before the read device is
+        // opened. It only refuses, when all the names are taken.
+        let mut chosen: Option<(String, usize)> = None;
+        let no_out = out.is_none();
+        let mut choose = |identity: &RadioIdentity| -> Result<(), String> {
+            if no_out {
+                let model = names::model_file_name(identity);
+                match first_free(&model, 1) {
+                    Some(n) => chosen = Some((model, n)),
+                    None => return Err(names::msg_names_taken(&model)),
+                }
+            }
+            Ok(())
+        };
+        let result = read_codeplug_checked(
             &mut open,
             &mut **clock,
             interrupt
@@ -507,6 +568,7 @@ impl Extension for RadioRead {
                 allow_untested_model: allow,
                 backup_dir: &private.dir,
             },
+            &mut choose,
         );
         let code = match result {
             Err(error) => {
@@ -532,12 +594,35 @@ impl Extension for RadioRead {
                     let _ = writeln!(call.err, "{warning}");
                 }
                 let packed = keep.then_some(done.stream_path.as_path());
-                match write_new(&out, &done.image) {
-                    Err(failure) => {
-                        let message = write_failed_message(&out, &failure, packed);
-                        refused(call, "out-write", &message, &[], 1)
+                let saved: Result<PathBuf, (&str, String)> = match &out {
+                    Some(out) => write_new(out, &done.image)
+                        .map(|()| out.clone())
+                        .map_err(|f| ("out-write", write_failed_message(out, &f, packed))),
+                    None => {
+                        let (model, start) = chosen
+                            .clone()
+                            .unwrap_or_else(|| (names::clean_model(""), 1));
+                        match write_default(&model, start, &done.image) {
+                            Saved::Path(path) => Ok(path),
+                            Saved::Taken => {
+                                let mut message = names::msg_names_taken(&model);
+                                if let Some(packed) = packed {
+                                    message.push_str(&format!(
+                                        " The packed stream stays at {}.",
+                                        packed.display()
+                                    ));
+                                }
+                                Err(("out-exists", message))
+                            }
+                            Saved::Failed(path, failure) => {
+                                Err(("out-write", write_failed_message(&path, &failure, packed)))
+                            }
+                        }
                     }
-                    Ok(()) => {
+                };
+                match saved {
+                    Err((code, message)) => refused(call, code, &message, &[], 1),
+                    Ok(out) => {
                         if call.json {
                             let _ = writeln!(call.out, "{}", report_json(&done, &out, packed));
                             let _ = writeln!(call.err, "note: {}", notice(packed.is_some()));

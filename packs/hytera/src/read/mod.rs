@@ -147,6 +147,8 @@ pub enum ReadError {
         /// The status of the model.
         status: ModelStatus,
     },
+    /// The hook of the caller refused the read before the read device was opened. Nothing more was sent.
+    Refused(String),
     /// The read run failed.
     Read(DriverError),
     /// The read ended, but the stream is not a good image. The stream stays at `stream_path`.
@@ -174,6 +176,9 @@ impl fmt::Display for ReadError {
                 "the model {model} has the status {}; give --allow-untested-model to read it",
                 status.name()
             ),
+            ReadError::Refused(reason) => {
+                write!(f, "the read was refused before it started: {reason}")
+            }
             ReadError::Image { error, .. } => write!(f, "{error}"),
         }
     }
@@ -270,8 +275,21 @@ pub fn check_stream(stream: &[u8]) -> Result<(Vec<u8>, &'static str, Vec<String>
 pub fn read_codeplug(
     open: &mut dyn FnMut(&UsbSettings) -> Box<dyn PacketOpener>,
     clock: &mut dyn Clock,
+    interrupt: Option<&mut dyn Interrupt>,
+    options: &ReadOptions<'_>,
+) -> Result<CodeplugRead, ReadError> {
+    read_codeplug_checked(open, clock, interrupt, options, &mut |_| Ok(()))
+}
+
+/// Like [`read_codeplug`], with a hook for the caller. The hook gets the identity, read-only, after the family and
+/// status checks and before the read device is opened. It can only refuse: an `Err(reason)` ends the run with
+/// [`ReadError::Refused`] and no read frame is sent. The hook sees no frame and cannot skip or reorder a check.
+pub fn read_codeplug_checked(
+    open: &mut dyn FnMut(&UsbSettings) -> Box<dyn PacketOpener>,
+    clock: &mut dyn Clock,
     mut interrupt: Option<&mut dyn Interrupt>,
     options: &ReadOptions<'_>,
+    before_read: &mut dyn FnMut(&RadioIdentity) -> Result<(), String>,
 ) -> Result<CodeplugRead, ReadError> {
     let mut identify_opener = open(crate::usb_settings());
     let found = run_identify_with(
@@ -294,6 +312,7 @@ pub fn read_codeplug(
             status: identity.model_status,
         });
     }
+    before_read(&identity).map_err(ReadError::Refused)?;
     let narrowed = crate::usb_settings()
         .for_product(READ_PRODUCT_ID)
         .expect("the declaration has a row for the product id of the read");

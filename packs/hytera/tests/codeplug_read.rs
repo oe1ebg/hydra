@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use hydra_pack::read::{
-    check_stream, read_codeplug, CodeplugRead, ImageError, ReadError, ReadOptions, CABLE_HINT,
-    OFF_ON_HINT, PASSWORD_HINT,
+    check_stream, read_codeplug, read_codeplug_checked, CodeplugRead, ImageError, ReadError,
+    ReadOptions, CABLE_HINT, OFF_ON_HINT, PASSWORD_HINT,
 };
 use hydra_pack::unpack::{unpack, UnpackError};
 use rigpack_io::usb::fake::{FakeUsb, InStep};
@@ -346,6 +346,60 @@ fn the_status_and_the_family_decide_before_the_read() {
         assert_eq!(rig.count(0x01C5), 0);
         assert_eq!(rig.fake.opened().len(), 1);
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// H6.1 (caller hook): the hook sees the identity after the checks and before the read device is opened, and a refusal
+// sends no read frame.
+#[test]
+fn the_hook_of_the_checked_entry_gets_the_identity_and_can_only_refuse() {
+    let dir = scratch("hook");
+    let run =
+        |rig: &Rig,
+         allow: bool,
+         hook: &mut dyn FnMut(&hydra_pack::identity::RadioIdentity) -> Result<(), String>| {
+            let fake = rig.fake.clone();
+            let mut open = move |settings: &rigpack_proto::UsbSettings| {
+                Box::new(fake.opener(settings.clone(), Box::new(NoWait))) as Box<dyn PacketOpener>
+            };
+            read_codeplug_checked(
+                &mut open,
+                &mut NoWait,
+                None,
+                &ReadOptions {
+                    allow_untested_model: allow,
+                    backup_dir: &dir,
+                },
+                hook,
+            )
+        };
+    // a good read: the hook runs once, with the identity
+    let rig = good_rig();
+    let mut seen = Vec::new();
+    let done = run(&rig, true, &mut |i| {
+        seen.push(i.model.clone());
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(seen, [MODEL_A]);
+    assert_eq!(done.image, file("image_a.image"));
+    assert_eq!(rig.fake.opened().len(), 2);
+    // a refusal: no read frame and no second open
+    let rig = good_rig();
+    let e = run(&rig, true, &mut |_| Err("no".to_string())).unwrap_err();
+    assert!(matches!(e, ReadError::Refused(ref r) if r == "no"), "{e}");
+    assert_eq!(rig.count(0x01C5), 0);
+    assert_eq!(rig.fake.opened().len(), 1);
+    // the checks run before the hook
+    let rig = good_rig();
+    let mut called = false;
+    let e = run(&rig, false, &mut |_| {
+        called = true;
+        Ok(())
+    })
+    .unwrap_err();
+    assert!(matches!(e, ReadError::Untested { .. }));
+    assert!(!called);
     let _ = std::fs::remove_dir_all(dir);
 }
 
