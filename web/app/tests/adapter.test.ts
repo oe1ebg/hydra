@@ -7,10 +7,15 @@ import {
   PRIVATE_LINE,
   codeOf,
   findingsOf,
+  inlineText,
+  isHexKey,
   modelOf,
   unknownNotes,
 } from '../src/adapter';
 import type { ShowObject } from '../src/adapter';
+import probesText from './hex-key-probes.json?raw';
+
+const probes = JSON.parse(probesText) as { keys: { key: string; hex: boolean }[]; lengths: { hex: string; bytes: number }[] };
 
 const CODE_PATTERN = /^[a-z][a-z-]*[a-z]$/;
 
@@ -125,5 +130,16 @@ describe('the adapter', () => {
     expect(st.source?.bytes).toBe(bytes);
     expect(st.info).toBeNull();
     expect(summary.items).toHaveLength(0);
+  });
+});
+
+describe('the hex-key rule of the adapter', () => {
+  it('gives the table of probe keys that the product gives, and the form of a hex value', () => {
+    for (const { key, hex } of probes.keys) expect(isHexKey(key), `key ${JSON.stringify(key)}`).toBe(hex);
+    expect(probes.keys.some((e) => e.hex)).toBe(true);
+    expect(probes.keys.some((e) => !e.hex)).toBe(true);
+    for (const { hex, bytes } of probes.lengths) expect(inlineText('hex', hex)).toBe(`[hex, ${bytes} bytes]`);
+    // a key that is not a hex key shows its text as it is
+    expect(inlineText('name', 'aabb')).toBe('aabb');
   });
 });

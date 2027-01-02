@@ -143,25 +143,11 @@ describe('the page', () => {
   });
 
   it('shows no planted pattern and no hex digit of a key in either view', async () => {
-    // the pattern goes into memory, into the hidden range of the node that is hidden as a whole (from the MANIFEST)
-    const image = Uint8Array.from(conformance('directory/show_tables_hidden.sample'));
-    const at = hiddenRangeOf('show_tables_hidden.sample');
-    image.set(PATTERN, at);
-    expect(contains(image, PATTERN)).toBe(true);
     const found = (page: HTMLElement): string[] => {
       const haystack = [page.innerHTML, page.textContent ?? ''];
       return FORMS.filter((f) => haystack.some((h) => h.includes(f)));
     };
-    const page = await choose(fileOf('h.bin', image), wasmShow);
-    await waitFor(() => expect(page.textContent).toContain('h.bin'));
-    expect(page.querySelectorAll('section.tables').length).toBeGreaterThan(0);
-    expect(found(page)).toEqual([]);
-    await toggle(page);
-    await waitFor(() => expect(page.textContent).toContain(SHARED_LINE));
-    expect(found(page)).toEqual([]);
-    cleanup();
-    // control: the same page with a document where each hidden marker holds the pattern as text, under a key that is not
-    // a hex key: the same search finds the pattern, so the test fails when the hidden marker is switched off
+    // the control: a document where each hidden marker holds the pattern as text, under a key that is not a hex key
     const hex = FORMS[0];
     const reveal = (v: unknown): unknown => {
       if (Array.isArray(v)) return v.map(reveal);
@@ -172,9 +158,33 @@ describe('the page', () => {
       }
       return v;
     };
-    const revealed = await choose(fileOf('h.bin', image), (b, shared) => reveal(wasmShow(b, shared)) as ShowResult);
-    await waitFor(() => expect(revealed.textContent).toContain('h.bin'));
-    expect(found(revealed)).toContain(hex);
+    let tables = 0;
+    let markers = 0;
+    for (const name of ['show_tables_hidden.sample', 'show_planted.sample', 'show_secret_all.sample']) {
+      // the pattern goes into memory, into the first hidden range of a node (from the MANIFEST)
+      const image = Uint8Array.from(conformance(`directory/${name}`));
+      image.set(PATTERN, hiddenRangeOf(name));
+      expect(contains(image, PATTERN), name).toBe(true);
+      const page = await choose(fileOf('h.bin', image), wasmShow);
+      await waitFor(() => expect(page.textContent).toContain('h.bin'));
+      tables += page.querySelectorAll('section.tables').length;
+      const markerShown = (page.textContent ?? '').includes('[hidden]');
+      expect(found(page), name).toEqual([]);
+      await toggle(page);
+      await waitFor(() => expect(page.textContent).toContain(SHARED_LINE));
+      expect(found(page), name).toEqual([]);
+      cleanup();
+      // control: the same search finds the pattern when the hidden marker is off. In the value, for each image; on the
+      // page, where the page shows a hidden marker (the tables of the image whose node is hidden as a whole)
+      expect(JSON.stringify(reveal(wasmShow(image, false))), name).toContain(hex);
+      const revealed = await choose(fileOf('h.bin', image), (b, shared) => reveal(wasmShow(b, shared)) as ShowResult);
+      await waitFor(() => expect(revealed.textContent).toContain('h.bin'));
+      if (markerShown) expect(found(revealed), name).toContain(hex);
+      markers += markerShown ? 1 : 0;
+      cleanup();
+    }
+    expect(markers).toBeGreaterThan(0);
+    expect(tables).toBeGreaterThan(0);
   });
 
   it('shows no tables and the reason line for a file whose layout is not known, in both views', async () => {

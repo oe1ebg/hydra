@@ -252,7 +252,7 @@ function isMarker(v: unknown): boolean {
 }
 
 /** A key whose text is bytes in hex: `hex`, a key that ends in `_hex`, and `after_terminator` (the rule of the product). */
-function isHexKey(key: string): boolean {
+export function isHexKey(key: string): boolean {
   return key === 'hex' || key.endsWith('_hex') || key === 'after_terminator';
 }
 

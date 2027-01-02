@@ -336,19 +336,6 @@ fn text_for(bytes: &[u8], shared: bool) -> Option<String> {
     ))
 }
 
-/// The quoted texts in the body of the function `name` of the adapter.
-fn literals_in_function(src: &str, name: &str) -> Vec<String> {
-    let at = src.find(&format!("function {name}(")).unwrap();
-    let body = &src[at..];
-    let end = body.find("\n}\n").unwrap();
-    body[..end]
-        .split('\'')
-        .skip(1)
-        .step_by(2)
-        .map(str::to_owned)
-        .collect()
-}
-
 #[test]
 fn the_adapter_of_the_page_has_the_texts_of_the_product() {
     let adapter = include_str!("../../app/src/adapter.ts");
@@ -407,64 +394,41 @@ fn the_adapter_of_the_page_has_the_texts_of_the_product() {
     )));
 }
 
+/// The table of probe keys and hex values that joins the product and the adapter: the page-side test checks the
+/// adapter's own function against the same file.
+const PROBES: &str = include_str!("../../app/tests/hex-key-probes.json");
+
 #[test]
-fn the_hex_key_rule_of_the_adapter_is_the_rule_of_the_product() {
+fn the_hex_key_rule_of_the_product_gives_the_table_of_probes() {
     use hydra_cli::show::is_hex_key;
-    let adapter = include_str!("../../app/src/adapter.ts");
-    let product = include_str!("../../../product/src/show.rs");
-    // the adapter's key set: keys it compares for equality and the endings it tests, read from its function
-    let body = {
-        let at = adapter.find("function isHexKey(").unwrap();
-        let end = adapter[at..].find("\n}\n").unwrap();
-        &adapter[at..at + end]
-    };
-    let lits = literals_in_function(adapter, "isHexKey");
-    let (mut exact, mut endings) = (Vec::new(), Vec::new());
-    for l in &lits {
-        if body.contains(&format!("endsWith('{l}')")) {
-            endings.push(l.clone());
-        } else {
-            exact.push(l.clone());
+    let table: Value = serde_json::from_str(PROBES).unwrap();
+    let keys = table["keys"].as_array().unwrap();
+    assert!(keys.iter().any(|e| e["hex"] == true) && keys.iter().any(|e| e["hex"] == false));
+    for e in keys {
+        let key = e["key"].as_str().unwrap();
+        assert_eq!(is_hex_key(key), e["hex"].as_bool().unwrap(), "key {key:?}");
+    }
+    // the product's own words of the rule are in the table, with their variants
+    for word in ["hex", "_hex", "after_terminator"] {
+        for probe in [
+            word.to_owned(),
+            format!("x{word}"),
+            format!("{word}x"),
+            word.to_uppercase(),
+            word.trim_start_matches('_').to_owned(),
+        ] {
+            assert!(
+                keys.iter().any(|e| e["key"] == probe.as_str()),
+                "the table has no probe {probe:?}"
+            );
         }
     }
-    let by_adapter =
-        |k: &str| exact.iter().any(|e| e == k) || endings.iter().any(|e| k.ends_with(e.as_str()));
-    // the product's own words of the rule join the probe
-    let at = product.find("pub fn is_hex_key(").unwrap();
-    let product_body = &product[at..at + product[at..].find("\n}\n").unwrap()];
-    let mut words: Vec<String> = product_body
-        .split('"')
-        .skip(1)
-        .step_by(2)
-        .map(str::to_owned)
-        .collect();
-    words.extend(lits.iter().cloned());
-    let mut probes: Vec<String> = vec![
-        String::new(),
-        "name".into(),
-        "text".into(),
-        "value".into(),
-        "label".into(),
-    ];
-    for w in &words {
-        probes.push(w.clone());
-        probes.push(format!("x{w}"));
-        probes.push(format!("{w}x"));
-        probes.push(format!("x{}", w.trim_start_matches('_')));
-        probes.push(format!("{}{}", "node", w));
-        probes.push(w.to_uppercase());
-    }
-    for k in &probes {
-        assert_eq!(is_hex_key(k), by_adapter(k), "key {k:?}");
-    }
-    assert!(!words.is_empty() && is_hex_key("hex") && is_hex_key("after_terminator"));
-    // the form of a hex value: the product gives `[hex, N bytes]` with N = length / 2 (rounded down)
-    for (hex, n) in [("aabbcc", 3), ("abcde", 2), ("", 0)] {
+    // the form of a hex value: `[hex, N bytes]` with N = length / 2, rounded down
+    for e in table["lengths"].as_array().unwrap() {
+        let hex = e["hex"].as_str().unwrap();
+        let n = e["bytes"].as_u64().unwrap();
         let doc = serde_json::json!({"layout": "x", "audience": "local", "probe": {"hex": hex}});
         let text = hydra_cli::show::text_of(&serde_json::json!({}), &doc);
         assert!(text.contains(&format!("[hex, {n} bytes]")), "{text}");
     }
-    let at = adapter.find("isHexKey(key) ? `").unwrap() + "isHexKey(key) ? `".len();
-    let template = &adapter[at..at + adapter[at..].find('`').unwrap()];
-    assert_eq!(template, "[hex, ${Math.floor(v.length / 2)} bytes]");
 }
