@@ -252,6 +252,11 @@ class PagesWorkflowTest(unittest.TestCase):
         self.fails(self.changed("          PAGES_BUILT: ${{ needs.build.outputs.built }}", "          PAGES_BUILT: ${{ needs.build.outputs.built }}\n          PAGES_TITLE: ${{ github.event.pull_request.title }}"), "pull_request.title")
         self.fails(self.changed("          PAGES_PR: ${{ github.event.pull_request.number }}\n          GITHUB_TOKEN: ${{ github.token }}\n        run: |\n          if [ -f", "          PAGES_PR: ${{ github.event.pull_request.number }}\n          GITHUB_TOKEN: ${{ github.token }}\n          PAGES_TITLE: ${{ github.event.pull_request.title }}\n        run: |\n          if [ -f"), "pull_request.title")
 
+    def test_an_env_value_of_the_whole_pull_request_fails(self):
+        base = "          PAGES_BUILT: ${{ needs.build.outputs.built }}"
+        for expr in ("${{ toJSON(github.event.pull_request) }}", "${{ github.event.pull_request }}", "${{ github.event['pull_request']['title'] }}", "${{ github.event.pull_request['title'] }}"):
+            self.fails(self.changed(base, base + "\n          PAGES_TITLE: " + expr), "reads pull_request")
+
     def test_a_refused_word_in_a_deploy_or_comment_run_block_fails(self):
         for word in ("sh", "bash", "node", "tar", "eval", "source", "git"):
             with self.subTest(word=word):

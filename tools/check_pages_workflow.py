@@ -81,8 +81,7 @@ EXPECTED_IF = {
     "github.event.pull_request.head.repo.full_name == github.repository && "
     "github.event.pull_request.user.login != 'dependabot[bot]' }}",
 }
-PR_FIELD_RE = re.compile(r"github\.event\.pull_request\.([\w.]+)")
-PR_FIELDS_OK = {"number", "merged"}
+PR_FIELD_RE = re.compile(r"pull_request(?![\w])(?!\.(?:number|merged)(?![\w.\[]))")
 ENV_NAME_RE = re.compile(r"^PAGES_\w+$|^GITHUB_TOKEN$")
 RUN_WORDS = {"sh", "bash", "node", "tar", "eval", "source", "git"}
 WORD_SPLIT_RE = re.compile(r"[\s;|&()<>\"'`={}]+")
@@ -315,9 +314,9 @@ def env_problems(name, job, steps):
         for key, value in env.items():
             if not ENV_NAME_RE.match(key):
                 problems.append(f"job {name} has the env name {key}: only PAGES_* and GITHUB_TOKEN")
-            for field in PR_FIELD_RE.findall(str(value)):
-                if field not in PR_FIELDS_OK:
-                    problems.append(f"job {name}: env {key} reads github.event.pull_request.{field}: only number and merged")
+            for hit in PR_FIELD_RE.finditer(str(value)):
+                tail = re.match(r"[\w.\[\]']*", str(value)[hit.end():]).group(0)
+                problems.append(f"job {name}: env {key} reads pull_request{tail}: only pull_request.number and .merged")
     return problems
 
 
