@@ -266,13 +266,19 @@ Tests: `the_input_and_its_folder_do_not_change`, `the_new_modules_do_no_io`
 - **THEN** the file has the same bytes and its folder has no new entry
 
 ### Requirement: H13.19 Command radio-read
-The program SHALL add `radio-read` as a kit extension with OUT, `--allow-untested-model`, `--keep-packed` and `--json`, not offered over MCP. A usage error SHALL exit with 2, with no open. The system radio IO SHALL have a packet opener.
+The program SHALL add `radio-read` as a kit extension with an optional OUT, `--allow-untested-model`, `--keep-packed` and `--json`, not offered over MCP. A usage error SHALL exit with 2, with no open. The system radio IO SHALL have a packet opener.
 
 Tests: `the_help_lists_the_four_commands_and_says_that_ctrl_c_waits`, `radio_read_is_not_offered_over_mcp`, `an_existing_out_and_a_usage_error_open_no_device`, `the_io_has_a_packet_opener`, `the_manifest_has_usb`
 
 #### Scenario: Usage error
-- **WHEN** `radio-read` gets no OUT, an extra argument or an unknown option
+- **WHEN** `radio-read` gets an extra argument or an unknown option
 - **THEN** the exit code is 2 and the fake opener records no open call
+
+#### Scenario: No OUT
+- **WHEN** `radio-read` gets no OUT
+- **THEN** it is not a usage error, and the image goes to the default name of H6.15
+
+Tests of this scenario: `radio_read_with_no_out_is_not_a_usage_error`, `a_read_with_no_out_saves_to_the_default_name_in_the_current_folder`
 
 #### Scenario: System transport
 - **WHEN** the system radio IO is made and the manifest is read
@@ -334,7 +340,7 @@ Tests: `the_help_of_radio_read_uses_the_user_words`, `the_help_and_the_output_us
 #### Scenario: Texts
 - **WHEN** the help of each command is shown
 - **THEN** `radio-info` says `Show the connected radio: name, model text, series, firmware and status (read-only)`
-- **AND** `radio-read` says `Read the codeplug of the connected radio and save it to OUT (read-only; Ctrl-C waits for the radio and then stops the read)`; OUT says `The new file for the codeplug; it must not exist`; `--allow-untested-model` says `Read a model that is not tested with hydra yet (this run only; a radio whose series is not known is refused)`; `--keep-packed` says `Keep the packed stream and its sidecar in the backup folder of hydra`
+- **AND** `radio-read` says `Read the codeplug of the connected radio and save it to OUT or to a default file name (read-only; Ctrl-C waits for the radio and then stops the read)`; OUT says `The new file for the codeplug; it must not exist. Without OUT: <MODEL>.img in the current folder`; `--allow-untested-model` says `Read a model that is not tested with hydra yet (this run only; a radio whose series is not known is refused)`; `--keep-packed` says `Keep the packed stream and its sidecar in the backup folder of hydra`
 
 #### Scenario: Program help
 - **WHEN** the help of the program is shown
@@ -360,8 +366,8 @@ Tests of this scenario: `the_errors_of_a_user_have_a_message_and_a_detail`, `a_r
 - **THEN** the message is `The read was stopped. No file was saved.` and then `The radio can be used normally.` when the mode was not entered or the leave frame was answered, or `Switch the radio off and on before you use it again.` otherwise
 
 #### Scenario: Refusals
-- **WHEN** a model is not tested, a series is not known, or OUT exists
-- **THEN** the messages are `The model <model text> is not tested with hydra yet. To read it anyway, repeat the command with --allow-untested-model.` (code model-untested, exit 4), `hydra cannot read this radio: its series is not known. hydra reads only radios of the series HP7/HM7. Nothing was read.` with the detail `the series of the model text <model text> is not known` (code family-not-first, exit 4), and `The file <OUT> exists already. hydra never overwrites a file. Give the name of a new file.` (code out-exists, exit 1, no device opened)
+- **WHEN** a model is not tested, a series is not known, OUT exists, or all default names are taken
+- **THEN** the messages are `The model <model text> is not tested with hydra yet. To read it anyway, repeat the command with --allow-untested-model.` (code model-untested, exit 4), `hydra cannot read this radio: its series is not known. hydra reads only radios of the series HP7/HM7. Nothing was read.` with the detail `the series of the model text <model text> is not known` (code family-not-first, exit 4), and `The file <OUT> exists already. hydra never overwrites a file. Give the name of a new file.` (code out-exists, exit 1, no device opened), and `The file names <MODEL>.img to <MODEL>_99.img exist already. hydra never overwrites a file. Give the name of a new file.` (code out-exists, exit 1, before the read starts; the series and status refusals come first)
 
 ### Requirement: H13.25 README
 The README SHALL show the new output of `radio-info` and `radio-read` and one error with a detail line, and SHALL NOT use the phrases of H13.22 for user output. It SHALL name the two verified models with the system of each test: the HP785 on macOS and the HM785 on Linux. After Ctrl-C in `radio-read`, it SHALL tell the user to follow the message of the program. The advice to disconnect the radio or switch it off and on after a failed run or Ctrl-C SHALL be for `radio-info`.
@@ -371,6 +377,7 @@ Tests: no test
 #### Scenario: Examples
 - **WHEN** the README is read
 - **THEN** it shows the lines radio, model text, series, status, size and saved to, and one error with a detail line
+- **AND** it shows `radio-read` without OUT, with one sentence on the default name: the model, the counter, and that no file is overwritten
 
 #### Scenario: Models and Ctrl-C
 - **WHEN** the README is read

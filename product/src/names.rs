@@ -76,6 +76,36 @@ pub fn radio_name(identity: &RadioIdentity) -> String {
     format!("Hytera {short}")
 }
 
+/// The longest default MODEL, in characters.
+const MODEL_NAME_MAX: usize = 32;
+
+/// The MODEL of a default file name: the radio name without the brand word (the model text for a radio with no such
+/// name), cleaned. Every character that is not an ASCII letter, a digit or a hyphen is removed, at most 32 characters
+/// stay, and an empty result is `radio`.
+pub fn model_file_name(identity: &RadioIdentity) -> String {
+    let name = radio_name(identity);
+    let base = if identity.family == Family::NotKnown {
+        name.as_str()
+    } else {
+        name.strip_prefix("Hytera ").unwrap_or(&name)
+    };
+    clean_model(base)
+}
+
+/// The cleaning of [`model_file_name`] for a text.
+pub fn clean_model(text: &str) -> String {
+    let cleaned: String = text
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(MODEL_NAME_MAX)
+        .collect();
+    if cleaned.is_empty() {
+        "radio".to_string()
+    } else {
+        cleaned
+    }
+}
+
 /// The size of a file in MB with one decimal, and in bytes. Integer arithmetic only.
 pub fn size_text(bytes: usize) -> String {
     let tenths = (bytes as u64 + 50_000) / 100_000;
@@ -167,6 +197,11 @@ pub const MSG_SERIES_NOT_KNOWN: &str = "hydra cannot read this radio: its series
 /// The detail for a radio whose series is not known.
 pub fn detail_series_not_known(model: &str) -> String {
     format!("the series of the model text {model} is not known")
+}
+
+/// The message for a default file name that is taken in all 99 forms.
+pub fn msg_names_taken(model: &str) -> String {
+    format!("The file names {model}.img to {model}_99.img exist already. hydra never overwrites a file. Give the name of a new file.")
 }
 
 /// The message for an OUT file that exists.
@@ -284,5 +319,18 @@ mod tests {
         assert_eq!(radio_name(&whole), "Hytera HP785");
         let other = identity("XY-1-2", Family::NotKnown, ModelStatus::Unknown);
         assert_eq!(radio_name(&other), "XY-1-2");
+    }
+
+    // REQ-2
+    #[test]
+    fn the_default_model_name_is_cleaned() {
+        let known = identity("HP785-SYN-A", Family::First, ModelStatus::Verified);
+        assert_eq!(model_file_name(&known), "HP785");
+        let odd = identity("AB/C D.E", Family::NotKnown, ModelStatus::Unknown);
+        assert_eq!(model_file_name(&odd), "ABCDE");
+        let long = identity(&"A".repeat(40), Family::NotKnown, ModelStatus::Unknown);
+        assert_eq!(model_file_name(&long), "A".repeat(32));
+        let none = identity("/ .", Family::NotKnown, ModelStatus::Unknown);
+        assert_eq!(model_file_name(&none), "radio");
     }
 }

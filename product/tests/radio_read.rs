@@ -355,7 +355,6 @@ fn an_existing_out_and_a_usage_error_open_no_device() {
     assert_eq!(rig.opens.get(), 0);
     assert_eq!(std::fs::read(&out).unwrap(), b"keep me");
     for args in [
-        vec!["radio-read"],
         vec!["radio-read", "a", "b"],
         vec!["radio-read", "a", "--other"],
     ] {
@@ -973,8 +972,8 @@ fn the_help_of_radio_read_uses_the_user_words() {
     );
     let help = String::from_utf8(out).unwrap();
     for want in [
-        "Read the codeplug of the connected radio and save it to OUT (read-only; Ctrl-C waits for the radio and then stops the read)",
-        "The new file for the codeplug; it must not exist",
+        "Read the codeplug of the connected radio and save it to OUT or to a default file name (read-only; Ctrl-C waits for the radio and then stops the read)",
+        "The new file for the codeplug; it must not exist. Without OUT: <MODEL>.img in the current folder",
         "Read a model that is not tested with hydra yet (this run only; a radio whose series is not known is refused)",
         "Keep the packed stream and its sidecar in the backup folder of hydra",
     ] {
@@ -1183,4 +1182,253 @@ fn several_radios_give_the_message_and_open_and_write_nothing() {
         }
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Run `f` with the current folder set to `dir`; the folder is restored after it, also after a panic. The callers hold
+/// the serial lock.
+fn in_dir<T>(dir: &Path, f: impl FnOnce() -> T) -> T {
+    struct Restore(PathBuf);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let _ = std::env::set_current_dir(&self.0);
+        }
+    }
+    let _restore = Restore(std::env::current_dir().unwrap());
+    std::env::set_current_dir(dir).unwrap();
+    f()
+}
+
+const NO_OUT: [&str; 2] = ["radio-read", "--allow-untested-model"];
+
+// REQ-1, REQ-3, REQ-7, REQ-9 (H6.15, H6.17, H13.19): no OUT saves to `<MODEL>.img` in the current folder.
+#[test]
+fn a_read_with_no_out_saves_to_the_default_name_in_the_current_folder() {
+    let _serial = serial();
+    let dir = scratch("default");
+    let rig = good();
+    let r = in_dir(&dir, || rig.go(&NO_OUT, None, None));
+    assert_eq!(r.code, 0, "{}", r.err);
+    let file = dir.join("HP785.img");
+    assert_eq!(std::fs::read(&file).unwrap(), stream("image_a.image"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    let lines: Vec<&str> = r.out.lines().collect();
+    assert_eq!(lines[6], "saved to: HP785.img");
+    assert_eq!(lines.len(), 8, "{}", r.out);
+    // the device is opened as often as with an OUT
+    let with_out = good();
+    let out = dir.join("other.out");
+    assert_eq!(with_out.go(&args(&out, &[]), None, None).code, 0);
+    assert_eq!(rig.opens.get(), with_out.opens.get());
+    assert_eq!(rig.opens.get(), 2);
+    // JSON
+    let rig = good();
+    let j = in_dir(&dir, || {
+        let _ = std::fs::remove_file("HP785.img");
+        let mut a = NO_OUT.to_vec();
+        a.push("--json");
+        rig.go(&a, None, None)
+    });
+    assert_eq!(j.code, 0, "{}", j.err);
+    let v: Value = serde_json::from_str(&j.out).unwrap();
+    assert_eq!(v["image_file"], "HP785.img");
+    assert!(dir.join("HP785.img").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-4 (H6.15): a name that is taken is skipped and its entry is not touched.
+#[test]
+fn a_default_name_that_is_taken_is_skipped() {
+    let _serial = serial();
+    let dir = scratch("taken");
+    std::fs::write(dir.join("HP785.img"), b"keep me").unwrap();
+    let r = in_dir(&dir, || good().go(&NO_OUT, None, None));
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert_eq!(std::fs::read(dir.join("HP785.img")).unwrap(), b"keep me");
+    assert_eq!(
+        std::fs::read(dir.join("HP785_2.img")).unwrap(),
+        stream("image_a.image")
+    );
+    assert!(r.out.contains("saved to: HP785_2.img"), "{}", r.out);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-4 (H6.15): a dangling symbolic link is an entry; it is not followed.
+#[cfg(unix)]
+#[test]
+fn a_dangling_link_at_the_default_name_is_not_followed() {
+    let _serial = serial();
+    let dir = scratch("dangling");
+    let target = dir.join("nowhere");
+    std::os::unix::fs::symlink(&target, dir.join("HP785.img")).unwrap();
+    let r = in_dir(&dir, || good().go(&NO_OUT, None, None));
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert_eq!(std::fs::read_link(dir.join("HP785.img")).unwrap(), target);
+    assert!(!target.exists());
+    assert!(dir.join("HP785_2.img").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-4 (H6.15): a file that appears at the chosen name after the choice and before the write is kept.
+#[test]
+fn a_file_that_appears_at_the_chosen_name_is_kept_and_the_next_name_is_used() {
+    let _serial = serial();
+    let dir = scratch("race");
+    let rig = good();
+    let path = dir.join("HP785.img");
+    *rig.on_open.borrow_mut() = Some(Box::new(move |n| {
+        if n == 2 {
+            std::fs::write(&path, b"another process").unwrap();
+        }
+    }));
+    let r = in_dir(&dir, || rig.go(&NO_OUT, None, None));
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert_eq!(
+        std::fs::read(dir.join("HP785.img")).unwrap(),
+        b"another process"
+    );
+    assert_eq!(
+        std::fs::read(dir.join("HP785_2.img")).unwrap(),
+        stream("image_a.image")
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn fill_names(dir: &Path) {
+    std::fs::write(dir.join("HP785.img"), b"x").unwrap();
+    for n in 2..=99 {
+        std::fs::write(dir.join(format!("HP785_{n}.img")), b"x").unwrap();
+    }
+}
+
+const ALL_TAKEN: &str = "The file names HP785.img to HP785_99.img exist already. hydra never overwrites a file. Give the name of a new file.";
+
+// REQ-5 (H6.15, H13.24): all 99 names taken: refused before the read starts.
+#[test]
+fn all_default_names_taken_refuses_before_the_read() {
+    let _serial = serial();
+    let dir = scratch("all-taken");
+    fill_names(&dir);
+    let rig = good();
+    let r = in_dir(&dir, || rig.go(&NO_OUT, None, None));
+    assert_eq!(r.code, 1, "{}", r.err);
+    assert!(r.out.is_empty());
+    assert_eq!(
+        elines(&r.err).next().unwrap(),
+        format!("error: {ALL_TAKEN}")
+    );
+    assert_eq!(rig.opens.get(), 1, "only the identify device is opened");
+    assert_eq!(rig.count(0x01C5), 0);
+    assert_eq!(rig.count(0x01C6), 0);
+    assert_eq!(rig.count(0x01C7), 0);
+    let mut a = NO_OUT.to_vec();
+    a.push("--json");
+    let j = in_dir(&dir, || good().go(&a, None, None));
+    let v: Value = serde_json::from_str(&j.out).unwrap();
+    assert_eq!(v["code"], "out-exists");
+    assert_eq!(v["message"], ALL_TAKEN);
+    assert_eq!(j.code, 1);
+    assert_eq!(entries(&dir).len(), 99);
+    for f in entries(&dir) {
+        assert_eq!(std::fs::read(dir.join(f)).unwrap(), b"x");
+    }
+    // the refusal of the series comes first
+    let rig = rig_with("ZZ999-SYN-A");
+    let r = in_dir(&dir, || rig.go(&NO_OUT, None, None));
+    assert_eq!(r.code, 4, "{}", r.err);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-5 (H6.15, decision c): all names taken after the read: no image, and the packed stream is named with the flag.
+#[test]
+fn all_names_taken_after_the_read_fails_and_names_the_kept_stream_only_with_the_flag() {
+    let _serial = serial();
+    let dir = scratch("all-race");
+    for keep in [false, true] {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let rig = good();
+        let folder = dir.clone();
+        *rig.on_open.borrow_mut() = Some(Box::new(move |n| {
+            if n == 2 {
+                fill_names(&folder);
+            }
+        }));
+        let mut a = NO_OUT.to_vec();
+        if keep {
+            a.push("--keep-packed");
+        }
+        let r = in_dir(&dir, || rig.go(&a, Some(&dir), None));
+        assert_eq!(r.code, 1, "{}", r.err);
+        assert!(r.err.contains(ALL_TAKEN), "{}", r.err);
+        assert_eq!(
+            r.err.contains("The packed stream stays at"),
+            keep,
+            "{}",
+            r.err
+        );
+        assert!(r.out.is_empty());
+        for f in entries(&dir).iter().filter(|f| f.ends_with(".img")) {
+            assert_eq!(std::fs::read(dir.join(f)).unwrap(), b"x");
+        }
+        assert!(private_folders().is_empty());
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-6 (H6.15): a current folder that cannot take a new file opens no device.
+#[cfg(unix)]
+#[test]
+fn a_current_folder_that_cannot_take_a_new_file_opens_no_device() {
+    use std::os::unix::fs::PermissionsExt;
+    let _serial = serial();
+    let dir = scratch("cwd-ro");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::File::create(dir.join("probe")).is_ok() {
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+        return;
+    }
+    let rig = good();
+    let r = in_dir(&dir, || rig.go(&NO_OUT, None, None));
+    assert_eq!(r.code, 1, "{}", r.err);
+    assert!(r.err.contains("cannot take a new file"), "{}", r.err);
+    assert_eq!(rig.opens.get(), 0);
+    assert!(entries(&dir).is_empty());
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-7 (H6.18): with no OUT, a planted serial number and key are in no output.
+#[test]
+fn a_planted_serial_number_and_key_are_in_no_output_with_no_out() {
+    let _serial = serial();
+    let dir = scratch("planted-no-out");
+    let r = in_dir(&dir, || good_planted().go(&NO_OUT, None, None));
+    assert_eq!(r.code, 0, "{}", r.err);
+    for text in [&r.out, &r.err] {
+        assert!(!text.contains("PLANTED-SERIAL-0042"));
+        assert!(!text
+            .to_lowercase()
+            .contains("c15a7e90b3d2f4a6e8091b2c3d4e5f60"));
+        assert!(!has_hex_run(text, 64));
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// REQ-1 (H13.19): no OUT is not a usage error; an extra argument and an unknown option are.
+#[test]
+fn radio_read_with_no_out_is_not_a_usage_error() {
+    let _serial = serial();
+    let rig = good();
+    for args in [vec!["radio-read", "a", "b"], vec!["radio-read", "--other"]] {
+        assert_eq!(rig.go(&args, None, None).code, 2, "{args:?}");
+        assert_eq!(rig.opens.get(), 0);
+    }
 }
