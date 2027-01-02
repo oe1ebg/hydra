@@ -7,8 +7,8 @@ the identity of the connected radio, `radio-read`, that reads the codeplug of th
 `show`, that shows the decoded codeplug of a vendor file or a saved image, and `udev-rule`, that prints the Linux rule
 for the USB access of the user.
 The product has no radio of its own in the kit's sense and an empty kit, so no built-in radio command reaches a device
-and no built-in file command decodes an image. One kit gap stays open: an error of `capture export` can show a part of
-an image (H13.3). Private identity values never reach the output, and `show` never shows a hidden value (capabilities
+and no built-in file command decodes an image. No gap stays open in `capture export`: it quotes no content of a file
+that is not a capture (H13.3). Private identity values never reach the output, and `show` never shows a hidden value (capabilities
 `radio-identity` and `secret-data`).
 
 ## Requirements
@@ -36,7 +36,7 @@ Tests: `radio_info_takes_no_argument_and_a_usage_error_is_exit_2`, `radio_info_i
 - **THEN** it does not contain radio-info
 
 ### Requirement: H13.3 No built-in radio access
-The product's radio list SHALL be empty, so every built-in radio command (identify, read, write, restore and the rest) SHALL refuse before it opens a device. The product's kit SHALL hold no file format, so no built-in file command decodes an image. One kit gap breaks the rules of secret-data: the scenario "Kit gap in capture export".
+The product's radio list SHALL be empty, so every built-in radio command (identify, read, write, restore and the rest) SHALL refuse before it opens a device. The product's kit SHALL hold no file format, so no built-in file command decodes an image. The built-in `capture export`, and its MCP tool, SHALL NOT quote a file that is not a capture.
 
 Tests: `the_built_in_radio_commands_refuse_before_they_open_a_device`, `the_kit_holds_no_pack_so_no_file_command_decodes_an_image`
 
@@ -44,9 +44,12 @@ Tests: `the_built_in_radio_commands_refuse_before_they_open_a_device`, `the_kit_
 - **WHEN** the built-in identify, read, write or restore runs
 - **THEN** it gives a refusal and the fake opener records no open call
 
-#### Scenario: Kit gap in capture export
-- **WHEN** the built-in `capture export`, or its MCP tool, gets a file that is not a capture, for example an image
-- **THEN** the kit's error text quotes a part of the file, which can hold private values; the product cannot replace or switch off a built-in command, so this is reported and not worked around
+#### Scenario: Not a capture
+- **WHEN** the built-in `capture export`, or its MCP tool, gets a file that is not a capture, for example an image, with a planted pattern in it
+- **THEN** the command exits with a non-zero code, in text mode and with `--json`, and the MCP call gives an error
+- **AND** the pattern is in no stdout, no stderr, no MCP answer and no file that the command writes, and no device is opened
+
+Tests of this scenario: `a_file_that_is_not_a_capture_is_in_no_output_of_capture_export`, `a_file_that_is_not_a_capture_is_in_no_answer_of_the_mcp_tool`
 
 ### Requirement: H13.4 Output
 The text output of `radio-info` SHALL be exactly five lines: radio, model text, series, firmware and status, with the names and texts of H13.21. With `--json` the output SHALL be one object with exactly the members radio, model, series, firmware and status. The result SHALL go to stdout and an error to stderr. An error that H13.24 names SHALL have a user message and a detail. It applies to `radio-info` only.

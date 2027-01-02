@@ -3,8 +3,8 @@
 //! the Linux device permission rule (module [`udev`]).
 //!
 //! The product has no radio of its own in the kit's sense (`radios` is empty), so every built-in radio command refuses
-//! before it opens a device. Its kit holds no file format, so no built-in file command decodes an image. One kit gap
-//! stays open: the error of `capture export` quotes a part of a file that is not a capture (`product-cli` H13.3).
+//! before it opens a device. Its kit holds no file format, so no built-in file command decodes an image. No gap
+//! stays open in `capture export`: it quotes no content of a file that is not a capture (`product-cli` H13.3).
 //!
 //! `radio-info` is a kit extension: it runs the pack's identify function with the product's opener (the kit's USB opener with the pack's USB
 //! declaration), and shows the radio,

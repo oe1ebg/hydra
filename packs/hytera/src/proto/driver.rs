@@ -50,6 +50,10 @@ fn access_for(spec: &Spec, model: &str) -> ModelAccess {
 }
 
 impl DriverPack for HyteraGate {
+    fn spec() -> &'static Spec {
+        crate::spec()
+    }
+
     fn identity(image: &[u8]) -> Option<Identity> {
         crate::read::stream_identity(image)
     }
