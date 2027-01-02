@@ -69,6 +69,23 @@ PYTHON_RE = re.compile(r"\bpython3?\s+((?:-\S+\s+)*)(\S+)")
 PAGES_SCRIPT_RE = re.compile(r"^tools/(?:pages_[a-z_]+|check_web_build)\.py$")
 PR_REF_RE = re.compile(r"pull_request|head_ref|head\.|head_sha|github\.sha|github\.ref|merge|workflow_run|release|\.number")
 BUILD_STEP_RE = re.compile(r"\b(?:pnpm|npm|cargo|rustup|tar)\b")
+RUNNER = "ubuntu-22.04"
+JOB_KEYS = {"name", "needs", "if", "runs-on", "permissions", "outputs", "steps"}
+STEP_KEYS = {"uses", "with", "id", "name", "run", "if", "env"}
+EXPECTED_IF = {
+    "deploy": "${{ !cancelled() && needs.build.result != 'failure' && (github.event_name != 'pull_request' || "
+    "(github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != "
+    "'dependabot[bot]')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && "
+    "github.event.workflow_run.conclusion == 'success')) }}",
+    "comment": "${{ always() && needs.build.result == 'failure' && github.event_name == 'pull_request' && "
+    "github.event.pull_request.head.repo.full_name == github.repository && "
+    "github.event.pull_request.user.login != 'dependabot[bot]' }}",
+}
+PR_FIELD_RE = re.compile(r"github\.event\.pull_request\.([\w.]+)")
+PR_FIELDS_OK = {"number", "merged"}
+ENV_NAME_RE = re.compile(r"^PAGES_\w+$|^GITHUB_TOKEN$")
+RUN_WORDS = {"sh", "bash", "node", "tar", "eval", "source", "git"}
+WORD_SPLIT_RE = re.compile(r"[\s;|&()<>\"'`={}]+")
 FORCE_RE = re.compile(r"--force(?![-\w])|\s-f\b|\s\+\S+:")
 
 
@@ -275,6 +292,35 @@ def action_problems(raw):
     return problems
 
 
+def run_words(run):
+    """The refused words that a run block holds as a command word (a path counts by its last part), outside comments."""
+    found = set()
+    for token in WORD_SPLIT_RE.split(code_of(run)):
+        last = token.rsplit("/", 1)[-1]
+        if last in RUN_WORDS:
+            found.add(last)
+    return sorted(found)
+
+
+def env_problems(name, job, steps):
+    """Env names of the token jobs: PAGES_* or GITHUB_TOKEN. Env values read only the number and merged of the pull request."""
+    problems = []
+    blocks = [job.get("env")] + [s.get("env") for s in steps]
+    for env in blocks:
+        if env is None:
+            continue
+        if not isinstance(env, dict):
+            problems.append(f"job {name} has an env that is not a map")
+            continue
+        for key, value in env.items():
+            if not ENV_NAME_RE.match(key):
+                problems.append(f"job {name} has the env name {key}: only PAGES_* and GITHUB_TOKEN")
+            for field in PR_FIELD_RE.findall(str(value)):
+                if field not in PR_FIELDS_OK:
+                    problems.append(f"job {name}: env {key} reads github.event.pull_request.{field}: only number and merged")
+    return problems
+
+
 def job_problems(name, job):
     problems = []
     steps = as_steps(job)
@@ -290,6 +336,20 @@ def job_problems(name, job):
                 problems.append(f"job {name} has the permission {key}: write")
     if "environment" in job:
         problems.append(f"job {name} has an environment")
+    for key in ("container", "services"):
+        if key in job:
+            problems.append(f"job {name} has {key}:")
+    if job.get("runs-on") != RUNNER:
+        problems.append(f"job {name} must have runs-on: {RUNNER}, found {job.get('runs-on')}")
+    for key in sorted(set(job) - JOB_KEYS - {"environment", "container", "services"}):
+        problems.append(f"job {name} has the key {key}: it may have only {sorted(JOB_KEYS)}")
+    for step in steps:
+        for key in sorted(set(step) - STEP_KEYS):
+            problems.append(f"job {name} has a step with the key {key}: a step may have only {sorted(STEP_KEYS)}")
+    if name in EXPECTED_IF and job.get("if") != EXPECTED_IF[name]:
+        problems.append(f"job {name} has an if that is not the expected text")
+    if name in TOKEN_JOBS:
+        problems += env_problems(name, job, steps)
     if name not in TOKEN_JOBS and TOKEN_RE.search(dump):
         problems.append(f"job {name} uses the job token")
     if name not in PERMISSIONS:
@@ -314,7 +374,12 @@ def job_problems(name, job):
             names = len(re.findall(r"tag_name|head_branch", ref))
             if names and names != len(re.findall(r"format\('refs/tags/\{0\}',\s*github\.event\.[\w.]+\)", ref)):
                 problems.append("a release checkout is not by refs/tags/TAG")
-            if name in TOKEN_JOBS or TOKEN_RE.search(dump):
+            for key in sorted(set(with_) - {"ref", "persist-credentials"}):
+                problems.append(f"a checkout in job {name} has the input {key}: only ref and persist-credentials")
+            if name in TOKEN_JOBS:
+                if ref != "refs/heads/main":
+                    problems.append(f"job {name} does not check out the default branch only")
+            elif TOKEN_RE.search(dump):
                 if not (ref == "refs/heads/main" or "default_branch" in ref) or PR_REF_RE.search(ref.replace("default_branch", "")):
                     problems.append(f"job {name} does not check out the default branch only")
         if isinstance(uses, str) and uses.startswith("actions/download-artifact@"):
@@ -342,6 +407,8 @@ def job_problems(name, job):
             run = step.get("run")
             if not isinstance(run, str):
                 continue
+            for word in run_words(run):
+                problems.append(f"job {name} has the word {word} in a run block")
             if INSTALLERS_RE.search(run):
                 problems.append(f"job {name} runs an installer or build tool")
             for flags, target in PYTHON_RE.findall(run):

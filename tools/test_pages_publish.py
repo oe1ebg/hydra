@@ -63,6 +63,8 @@ class GitCase(unittest.TestCase):
         self.repo = self.root / "work"
         sh("git", "init", "-q", str(self.repo))
         sh("git", "remote", "add", "origin", str(self.remote), cwd=self.repo)
+        sh("git", "config", "commit.gpgsign", "false", cwd=self.repo)
+        sh("git", "config", "tag.gpgsign", "false", cwd=self.repo)
         self.page = make_page(self.root / "page", "a")
 
     def publish(self, ops, source="page", **kw):
@@ -206,6 +208,60 @@ class PublishTest(GitCase):
         self.assertEqual(pub.entries_on_remote(self.repo, "origin"), [])
 
 
+class ControlFileTest(GitCase):
+    def refused_put(self, **kw):
+        with self.assertRaises(pub.Stop) as raised:
+            self.publish([{"op": "put", "entry": "main"}], **kw)
+        self.assertEqual(raised.exception.code, pub.EXIT_REFUSED)
+        self.assertEqual(pub.entries_on_remote(self.repo, "origin"), [])
+        self.assertEqual(sh("git", "ls-remote", "--heads", "origin", cwd=self.repo), "")
+
+    def test_a_page_with_a_control_file_is_refused_and_nothing_is_pushed(self):
+        for rel in ("sub/.gitattributes", ".gitmodules", "a/b/.GitIgnore", "sub/.GIT"):
+            with self.subTest(rel=rel):
+                path = self.page / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x", encoding="utf-8")
+                self.refused_put()
+                path.unlink()
+
+    def test_a_page_with_a_git_file_or_folder_is_refused(self):
+        (self.page / ".git").write_text("gitdir: " + str(self.root / "elsewhere") + "\n", encoding="utf-8")
+        self.refused_put()
+        (self.page / ".git").unlink()
+        (self.page / "deep" / ".git").mkdir(parents=True)
+        self.refused_put()
+
+    def test_a_normal_page_and_look_alike_names_still_publish(self):
+        for rel in (".github/x.txt", "config.git", "git/x.txt"):
+            path = self.page / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x", encoding="utf-8")
+        self.publish([{"op": "put", "entry": "main"}])
+        self.assertIn("main/.github/x.txt", self.files())
+        self.assertIn("main/git/x.txt", self.files())
+
+    def test_a_tree_with_a_gitlink_or_an_executable_entry_is_refused(self):
+        self.publish([{"op": "put", "entry": "main"}])
+        before = sh("git", "rev-parse", "gh-pages", cwd=self.remote)
+        hooks = {
+            "gitlink": lambda repo, tree, env: pub.git_in_tree(repo, tree, "update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",main/sub", env=env),
+            "executable": lambda repo, tree, env: pub.git_in_tree(repo, tree, "update-index", "--chmod=+x", "main/index.html", env=env),
+        }
+        for name, hook in hooks.items():
+            with self.subTest(name=name), self.assertRaises(pub.Stop) as raised:
+                self.publish([{"op": "put", "entry": "pr/3"}], _before_write_tree=hook)
+            self.assertEqual(raised.exception.code, pub.EXIT_REFUSED)
+            self.assertEqual(sh("git", "rev-parse", "gh-pages", cwd=self.remote), before)
+
+    def test_a_first_and_a_later_publish_have_only_plain_file_entries(self):
+        self.publish([{"op": "put", "entry": "main"}])
+        self.publish([{"op": "put", "entry": "pr/4"}])
+        listing = sh("git", "ls-tree", "-r", "gh-pages", cwd=self.remote)
+        self.assertTrue(listing.strip())
+        self.assertEqual({line.split(" ", 1)[0] for line in listing.splitlines()}, {"100644"})
+
+
 class UnpackTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="hydra-unpack.")
@@ -247,6 +303,17 @@ class UnpackTest(unittest.TestCase):
     def test_too_many_files_and_too_many_bytes_are_refused_before_anything_is_written(self):
         self.refused([("a", "file", b"x"), ("b", "file", b"x"), ("c", "file", b"x")], max_files=2)
         self.refused([("a", "file", b"12345"), ("b", "file", b"12345")], max_bytes=9)
+
+    def test_a_git_control_file_is_refused_before_anything_is_written(self):
+        for name in (".git", "sub/.git", ".gitattributes", "sub/.gitattributes", ".gitmodules", ".gitignore", ".GitAttributes",
+                     "a/.GITIGNORE/x.txt", "./sub/.git"):
+            with self.subTest(name=name):
+                self.refused([("ok.txt", "file", b"x"), (name, "file", b"gitdir: PATH\n")])
+
+    def test_look_alike_names_are_unpacked(self):
+        archive = make_tar(self.root / "a.tar", [(".github", "file", b"x"), ("config.git", "file", b"y"), ("git/", "dir", None), ("git/z", "file", b"z")])
+        pub.safe_unpack(archive, self.dest)
+        self.assertEqual(sorted(p.name for p in self.dest.iterdir()), [".github", "config.git", "git"])
 
     def test_an_archive_that_is_not_an_archive_is_refused(self):
         (self.root / "a.tar").write_bytes(b"not a tar file" * 100)

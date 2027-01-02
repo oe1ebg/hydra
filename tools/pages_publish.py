@@ -37,6 +37,22 @@ LIMIT_RE = re.compile(r"[1-9][0-9]{0,5}")
 
 EXIT_REFUSED, EXIT_FULL, EXIT_EXISTS, EXIT_RACE, EXIT_CHECK = 2, 3, 4, 5, 6
 
+# Names that git reads as control files: no path part of a page may equal one of them (case ignored).
+CONTROL_NAMES = frozenset((".git", ".gitattributes", ".gitmodules", ".gitignore"))
+FILE_MODE = "100644"
+
+
+def has_control_part(parts):
+    """True when a path part is a git control file name, with case ignored."""
+    return any(p.lower() in CONTROL_NAMES for p in parts)
+
+
+def check_tree_modes(listing):
+    """Refuses a recursive tree listing (`git ls-tree -r -z`) with an entry whose mode is not 100644."""
+    for record in listing.split("\0"):
+        if record and record.split(" ", 1)[0] != FILE_MODE:
+            raise Stop(EXIT_REFUSED, "the tree has an entry that is not a plain file")
+
 
 class Stop(Exception):
     """A run that ends with an exit code and a message."""
@@ -76,6 +92,8 @@ def safe_unpack(archive, dest, max_files=MAX_FILES, max_bytes=MAX_BYTES):
                     raise Stop(EXIT_REFUSED, "the archive has an absolute path")
                 if ".." in name.split("/"):
                     raise Stop(EXIT_REFUSED, "the archive has a path with '..'")
+                if has_control_part(name.split("/")):
+                    raise Stop(EXIT_REFUSED, "the archive has a git control file")
                 if member.isreg():
                     total += member.size
                     if total > max_bytes:
@@ -246,13 +264,19 @@ def full_message(limit, sizes, total):
     return "\n".join(lines) + "\n"
 
 
-def publish(repo, remote, ops, source, limit=DEFAULT_LIMIT_MB, message_out=None, tries=TRIES, _before_push=None):
+def publish(repo, remote, ops, source, limit=DEFAULT_LIMIT_MB, message_out=None, tries=TRIES, _before_push=None,
+            _before_write_tree=None):
     """Applies the operations to gh-pages as one orphan commit. Returns the commit. Raises Stop."""
     ops = valid_ops(ops)
     if not ops:
         return None
     if any(o["op"] == "put" for o in ops) and source is None:
         raise Stop(EXIT_REFUSED, "a put needs a page")
+    if any(o["op"] == "put" for o in ops):
+        root = Path(source)
+        for path in root.rglob("*"):
+            if has_control_part(path.relative_to(root).parts):
+                raise Stop(EXIT_REFUSED, "the page has a git control file")
     env = identity_env()
     for attempt in range(tries):
         old = remote_state(repo, remote)
@@ -268,7 +292,10 @@ def publish(repo, remote, ops, source, limit=DEFAULT_LIMIT_MB, message_out=None,
             index = Path(scratch) / "index-file"
             genv = dict(env, GIT_INDEX_FILE=str(index))
             git_in_tree(repo, tree, "add", "-A", "-f", ".", env=genv)
+            if _before_write_tree is not None:
+                _before_write_tree(repo, tree, genv)
             tree_id = git(repo, "write-tree", env=genv).stdout.strip()
+            check_tree_modes(git(repo, "ls-tree", "-r", "-z", tree_id).stdout)
             summary = "Publish pages\n\n" + "\n".join(f"{o['op']} {o['entry']}" for o in ops) + "\n"
             commit = git(repo, "commit-tree", tree_id, "-m", summary, env=genv).stdout.strip()
         if _before_push is not None:

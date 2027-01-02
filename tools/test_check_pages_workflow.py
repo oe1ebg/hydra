@@ -203,6 +203,67 @@ class PagesWorkflowTest(unittest.TestCase):
     def test_an_unreadable_file_fails(self):
         self.fails(GOOD + "\n  bad line here\n", "cannot be read")
 
+    # H14.38: the strict check
+    DEPLOY_IF = "    if: ${{ !cancelled() && needs.build.result != 'failure'"
+    COMMENT_IF = "    if: ${{ always() && needs.build.result == 'failure'"
+    COMMENT_RUN = '            python3 -B tools/pages_comment.py --kind failed --pr "$PAGES_PR"'
+
+    def test_a_container_or_services_key_fails(self):
+        for anchor in ("    runs-on: ubuntu-22.04\n    permissions:\n      contents: read\n    outputs:",
+                       "    needs: build\n    if: ${{ !cancelled()"):
+            for extra, word in (("    container: node:26\n", "container"), ("    services:\n      db:\n        image: x\n", "services")):
+                with self.subTest(anchor=anchor, word=word):
+                    self.fails(self.changed(anchor, extra + anchor), f"has {word}:")
+
+    def test_a_runner_other_than_ubuntu_22_04_fails(self):
+        for tail in ("      contents: read\n    outputs:", "      contents: write", "      contents: read\n      pull-requests: write\n    steps:"):
+            with self.subTest(tail=tail):
+                self.fails(self.changed("    runs-on: ubuntu-22.04\n    permissions:\n" + tail, "    runs-on: ubuntu-latest\n    permissions:\n" + tail), "runs-on")
+
+    def test_a_job_key_or_step_key_outside_the_known_ones_fails(self):
+        self.fails(self.changed("      - id: probe\n        name: Look for the page\n", "      - id: probe\n        shell: bash\n        name: Look for the page\n"), "key shell")
+        self.fails(self.changed("    name: build\n", "    name: build\n    timeout-minutes: 5\n"), "key timeout-minutes")
+        self.fails(self.changed("    name: comment\n", "    name: comment\n    defaults:\n      run:\n        shell: bash\n"), "key defaults")
+        self.fails(self.changed("        name: The site is full\n", "        name: The site is full\n        continue-on-error: true\n"), "key continue-on-error")
+
+    def test_a_changed_deploy_or_comment_condition_fails(self):
+        self.fails(self.changed(self.DEPLOY_IF, "    if: ${{ always() || !cancelled() && needs.build.result != 'failure'"), "not the expected text")
+        self.fails(self.changed(self.COMMENT_IF, "    if: ${{ always() || always() && needs.build.result == 'failure'"), "not the expected text")
+        self.fails(self.changed("github.event.workflow_run.conclusion == 'success')) }}", "github.event.workflow_run.conclusion == 'success' || true)) }}"), "not the expected text")
+        self.fails(self.changed("needs.build.result == 'failure' && github.event_name == 'pull_request' &&", "needs.build.result == 'failure' && github.event_name != 'push' &&"), "not the expected text")
+
+    def test_a_checkout_input_other_than_ref_and_persist_credentials_fails(self):
+        old = "          ref: refs/heads/main\n          persist-credentials: false\n      - name: Write the comment"
+        self.fails(self.changed(old, "          repository: other/x\n" + old), "input repository")
+        self.fails(self.changed("          persist-credentials: false\n      - id: probe", "          persist-credentials: false\n          path: x\n      - id: probe"), "input path")
+
+    def test_a_default_branch_by_an_environment_value_fails(self):
+        deploy = "          ref: refs/heads/main\n          persist-credentials: true"
+        self.fails(self.changed("    permissions:\n      contents: write\n", "    env:\n      my_default_branch: refs/heads/main\n    permissions:\n      contents: write\n")
+                   .replace(deploy, "          ref: ${{ env.my_default_branch }}\n          persist-credentials: true"), "default branch")
+        comment = "          ref: refs/heads/main\n          persist-credentials: false\n      - name: Write the comment"
+        self.fails(self.changed(comment, "          ref: ${{ env.my_default_branch }}\n          persist-credentials: false\n      - name: Write the comment"), "default branch")
+
+    def test_an_env_name_outside_pages_and_the_token_fails(self):
+        self.fails(self.changed("          PAGES_BUILT: ${{ needs.build.outputs.built }}", "          PAGES_BUILT: ${{ needs.build.outputs.built }}\n          PYTHONPATH: x"), "env name PYTHONPATH")
+        self.fails(self.changed("          PAGES_PR: ${{ github.event.pull_request.number }}\n          GITHUB_TOKEN: ${{ github.token }}\n        run: |\n          if [ -f", "          PAGES_PR: ${{ github.event.pull_request.number }}\n          GITHUB_TOKEN: ${{ github.token }}\n          PYTHONPATH: x\n        run: |\n          if [ -f"), "env name PYTHONPATH")
+
+    def test_an_env_value_of_the_pull_request_title_fails_under_any_name(self):
+        self.fails(self.changed("          PAGES_BUILT: ${{ needs.build.outputs.built }}", "          PAGES_BUILT: ${{ needs.build.outputs.built }}\n          PAGES_TITLE: ${{ github.event.pull_request.title }}"), "pull_request.title")
+        self.fails(self.changed("          PAGES_PR: ${{ github.event.pull_request.number }}\n          GITHUB_TOKEN: ${{ github.token }}\n        run: |\n          if [ -f", "          PAGES_PR: ${{ github.event.pull_request.number }}\n          GITHUB_TOKEN: ${{ github.token }}\n          PAGES_TITLE: ${{ github.event.pull_request.title }}\n        run: |\n          if [ -f"), "pull_request.title")
+
+    def test_a_refused_word_in_a_deploy_or_comment_run_block_fails(self):
+        for word in ("sh", "bash", "node", "tar", "eval", "source", "git"):
+            with self.subTest(word=word):
+                self.fails(self.changed("        run: exit 1", f"        run: {word} FILE"), f"word {word} ")
+                self.fails(self.changed(self.COMMENT_RUN, f"            {word} FILE"), f"word {word} ")
+        self.fails(self.changed("        run: exit 1", "        run: git push origin HEAD:refs/heads/main"), "word git ")
+        self.fails(self.changed("        run: exit 1", "        run: /bin/sh FILE"), "word sh ")
+
+    def test_other_words_and_comments_in_a_run_block_do_not_trigger(self):
+        text = self.changed("        run: exit 1", "        run: echo github publish GITHUB_OUTPUT site.tar # git sh\n")
+        self.assertEqual([p for p in self.problems(text) if "word" in p], [])
+
 
 if __name__ == "__main__":
     unittest.main()
