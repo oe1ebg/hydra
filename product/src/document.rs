@@ -123,12 +123,28 @@ pub fn object_of(facts: Value, doc: Value) -> Value {
     Value::Object(m)
 }
 
-/// The object of `hydra show --shared --json` for the bytes of one file, or the refusal. A buffer over
-/// [`MAX_FILE_BYTES`] is refused with `file_too_large`.
-pub fn show_shared(bytes: &[u8]) -> Result<Value, Refusal> {
+/// The object of `hydra show --json` (local view) or `hydra show --shared --json` (shared view) for the bytes of one
+/// file, or the refusal. A buffer over [`MAX_FILE_BYTES`] is refused with `file_too_large` in both views. Neither view
+/// reveals a hidden range.
+pub fn show(bytes: &[u8], shared: bool) -> Result<Value, Refusal> {
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(refusal_too_large());
     }
-    let (facts, doc) = facts_and_document(bytes, Audience::Shared)?;
+    let audience = if shared {
+        Audience::Shared
+    } else {
+        Audience::Local
+    };
+    let (facts, doc) = facts_and_document(bytes, audience)?;
     Ok(object_of(facts, doc))
+}
+
+/// The object of `hydra show --shared --json` for the bytes of one file, or the refusal.
+pub fn show_shared(bytes: &[u8]) -> Result<Value, Refusal> {
+    show(bytes, true)
+}
+
+/// The object of `hydra show --json` (local view) for the bytes of one file, or the refusal.
+pub fn show_local(bytes: &[u8]) -> Result<Value, Refusal> {
+    show(bytes, false)
 }

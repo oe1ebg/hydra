@@ -163,14 +163,19 @@ EXPORT_FN_RE = re.compile(r"^export\s+(?:async\s+)?function\s+(\w+)", re.M)
 EXPORT_OTHER_RE = re.compile(r"^export\s+(?:const|let|var|class)\s+(\w+)", re.M)
 
 
+SHOW_SIGNATURE_RE = re.compile(r"^export\s+function\s+show\s*\(\s*bytes\s*:[^,()]+,\s*shared\s*:\s*boolean\s*\)\s*:\s*string\s*;", re.M)
+
+
 def binding_problems(d_ts_text):
-    """The binding exports the one function `show`, with the loaders `initSync` and the default `__wbg_init`."""
+    """The binding exports the one function `show(bytes, shared)`, with the loaders `initSync` and the default `__wbg_init`."""
     fns = set(EXPORT_FN_RE.findall(d_ts_text)) - {"initSync"}
     fns.discard("__wbg_init")
     others = set(EXPORT_OTHER_RE.findall(d_ts_text))
     problems = []
     if fns != {"show"}:
         problems.append(f"the binding must export only the function show, found: {sorted(fns)}")
+    if fns == {"show"} and not SHOW_SIGNATURE_RE.search(d_ts_text):
+        problems.append("the function show must take the bytes and the flag shared (a boolean) and return a string")
     if others:
         problems.append(f"the binding exports more than functions: {sorted(others)}")
     return problems

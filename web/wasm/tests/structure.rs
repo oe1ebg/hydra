@@ -212,8 +212,16 @@ fn the_readme_has_the_web_app_section() {
     assert!(section.contains("About"));
     assert!(section.contains("Deployments"));
     assert!(!has_pages_subdomain(section));
+    assert!(section.contains("local view"));
     assert!(section.contains("shared view"));
-    assert!(section.contains("shows no decoded table"));
+    assert!(section.contains("For another person"));
+    for table in ["digital channels", "analog channels", "contacts", "zones"] {
+        assert!(section.contains(table), "{table}");
+    }
+    assert!(section.contains("Hidden values stay hidden in both views"));
+    assert!(!section.contains("shows no decoded table"));
+    assert!(!section.contains("It shows no decoded table"));
+    assert!(!section.contains("shared view\nonly"));
     assert!(section.contains("The file stays in your browser"));
     assert!(section.contains("does not connect to a radio"));
     assert!(section.contains("main/"));

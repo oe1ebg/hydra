@@ -4,6 +4,7 @@ import {
   TABLES_LEFT_OUT,
   TABLES_NONE,
   TABLES_NOT_KNOWN,
+  PRIVATE_LINE,
   codeOf,
   findingsOf,
   modelOf,
@@ -18,7 +19,7 @@ function header(text: string | null, rest = 0) {
 }
 
 /** A synthetic show object: the layout is not known, one file finding, one finding with a place, two unknown entries. */
-function object(layout = 'not known'): ShowObject {
+function object(layout = 'not known', audience = 'shared'): ShowObject {
   return {
     file: {
       kind: 'plain',
@@ -34,7 +35,7 @@ function object(layout = 'not known'): ShowObject {
       firmware_version: header(null, 0),
     },
     codeplug: {
-      audience: 'shared',
+      audience,
       layout,
       findings: ['layout_not_known', { kind: 'module_table_outside', module: 2, node: 38 }],
       header: { unknown: [{ name: 'header', offset: 6, length: 5 }] },
@@ -83,6 +84,22 @@ describe('the adapter', () => {
     expect(lines('HP7/HM7')).toContain(TABLES_LEFT_OUT);
     expect(lines('older series')).toContain(TABLES_NONE);
     expect(lines('not known')).toContain(SHARED_LINE);
+    expect(lines('not known')).not.toContain(PRIVATE_LINE);
+  });
+
+  it('gives the private line and no left-out line in the local view', () => {
+    const local = (layout: string) =>
+      modelOf('a', new Uint8Array(0), object(layout, 'local')).st.inputReport?.notes ?? [];
+    expect(local('not known')).toContain(PRIVATE_LINE);
+    expect(local('not known')).not.toContain(SHARED_LINE);
+    expect(local('not known')).toContain(TABLES_NOT_KNOWN);
+    expect(local('older series')).toContain(TABLES_NONE);
+    expect(local('HP7/HM7')).not.toContain(TABLES_LEFT_OUT);
+    const withTables = object('HP7/HM7', 'local');
+    withTables.codeplug.tables = { t: [] };
+    const notes = modelOf('a', new Uint8Array(0), withTables).st.inputReport?.notes ?? [];
+    expect(notes.some((n) => n.startsWith('tables:'))).toBe(false);
+    expect(modelOf('a', new Uint8Array(0), withTables).st.info).toMatchObject({ audience: 'local' });
   });
 
   it('builds the session state itself: a source file of the chosen bytes, facts, layout and audience', () => {
