@@ -80,6 +80,15 @@ fn the_pages_host_is_never_written_with_a_subdomain() {
             "test_check_web_build.py",
             "check_pages_workflow.py",
             "test_check_pages_workflow.py",
+            "pages_plan.py",
+            "pages_index.py",
+            "pages_publish.py",
+            "pages_comment.py",
+            "pages_api.py",
+            "pages_missing.py",
+            "test_pages_plan.py",
+            "test_pages_publish.py",
+            "test_pages_comment.py",
         ],
         &mut files,
     );
@@ -207,4 +216,7 @@ fn the_readme_has_the_web_app_section() {
     assert!(section.contains("shows no decoded table"));
     assert!(section.contains("The file stays in your browser"));
     assert!(section.contains("does not connect to a radio"));
+    assert!(section.contains("main/"));
+    assert!(section.contains("pr/"));
+    assert!(section.contains("release/"));
 }

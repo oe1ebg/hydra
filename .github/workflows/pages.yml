@@ -1,5 +1,7 @@
-# The Pages workflow. It builds the page of web/app and deploys it to GitHub Pages on a push to main.
-# Every action is pinned to a full commit SHA. The workflow uses no secret and no REST API call.
+# The Pages workflow. It builds the page of web/app and publishes it to the branch gh-pages: the entries main/,
+# pr/N/ and release/TAG/ and an index in the root. Three kinds of job: a read-only build, one deploy job that can
+# write and runs only scripts of the default branch, and a comment job for a failed build.
+# Every action is an actions/* action, pinned to a full commit SHA. The workflow uses no secret.
 # `tools/check_pages_workflow.py` checks the structure of this file.
 
 name: Pages
@@ -7,59 +9,188 @@ name: Pages
 # No permissions at the top level: each job asks for its own.
 
 on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - closed
   push:
     branches:
       - main
+  release:
+    types:
+      - published
+      - edited
+      - deleted
+  workflow_run:
+    workflows:
+      - Release
+    types:
+      - completed
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
 
+# One group for each entry. No group cancels a run: a running deploy always ends.
 concurrency:
-  group: pages
+  group: pages-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'push' && 'main' || github.event_name == 'release' && format('release-{0}', github.event.release.tag_name) || github.event_name == 'workflow_run' && format('release-{0}', github.event.workflow_run.head_branch) || 'sync' }}
   cancel-in-progress: false
 
 jobs:
   build:
     name: build
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed') || (github.event_name == 'release' && github.event.action != 'deleted' && !github.event.release.draft) || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-22.04
     permissions:
       contents: read
+    outputs:
+      built: ${{ steps.probe.outputs.built }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          ref: ${{ github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || github.event_name == 'workflow_run' && format('refs/tags/{0}', github.event.workflow_run.head_branch) || '' }}
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - id: probe
+        name: Look for the page
+        run: |
+          if [ -d web/app ]; then
+            echo "built=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "built=no" >> "$GITHUB_OUTPUT"
+            echo "This tree has no web/app: no page is built for it." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.probe.outputs.built == 'yes'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - name: Install the tools
+      - if: steps.probe.outputs.built == 'yes'
+        name: Install the tools
         run: |
           rustup toolchain install
           npm install --global pnpm@12.15.0
           cargo install wasm-pack --locked --version 0.15.0
-      - name: Build the wasm package
+      - if: steps.probe.outputs.built == 'yes'
+        name: Build the wasm package
         run: pnpm --dir web/app run build:wasm
-      - name: Install the packages of the page
+      - if: steps.probe.outputs.built == 'yes'
+        name: Install the packages of the page
         run: pnpm --dir web/app install --frozen-lockfile
-      - name: Check, test and build the page
+      - if: steps.probe.outputs.built == 'yes'
+        name: Check, test and build the page
         run: |
           pnpm --dir web/app run typecheck
           pnpm --dir web/app run test
           pnpm --dir web/app run build
           python3 tools/check_web_build.py binding
           python3 tools/check_web_build.py built
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - if: steps.probe.outputs.built == 'yes'
+        name: Pack the page
+        run: tar -cf "$RUNNER_TEMP/site.tar" -C web/app/dist .
+      - if: steps.probe.outputs.built == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: web/app/dist
+          name: site
+          path: ${{ runner.temp }}/site.tar
+          if-no-files-found: error
 
   deploy:
     name: deploy
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.build.result != 'failure' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')) && (github.event_name != 'workflow_run' || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')) }}
     runs-on: ubuntu-22.04
     permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      contents: write
+      pull-requests: write
     steps:
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      # The deploy job runs only scripts of the default branch. It installs nothing and runs nothing from the artifact.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/heads/main
+          persist-credentials: true
+      - id: probe
+        name: Look for the scripts
+        run: |
+          ready=yes
+          for f in tools/pages_plan.py tools/pages_publish.py tools/pages_index.py tools/pages_comment.py tools/pages_api.py tools/pages_missing.py tools/check_web_build.py; do
+            [ -f "$f" ] || ready=no
+          done
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+          if [ "$ready" != yes ]; then
+            echo "The default branch has no publish scripts yet: nothing is published." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.probe.outputs.ready == 'yes' && needs.build.outputs.built == 'yes'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: ${{ runner.temp }}/artifact
+      - id: plan
+        if: steps.probe.outputs.ready == 'yes'
+        name: Plan the operations
+        env:
+          PAGES_EVENT: ${{ github.event_name }}
+          PAGES_ACTION: ${{ github.event.action }}
+          PAGES_PR: ${{ github.event.pull_request.number }}
+          PAGES_MERGED: ${{ github.event.pull_request.merged }}
+          PAGES_TAG: ${{ github.event.release.tag_name || github.event.workflow_run.head_branch }}
+          PAGES_RUN_EVENT: ${{ github.event.workflow_run.event }}
+          PAGES_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          PAGES_BUILT: ${{ needs.build.outputs.built }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B tools/pages_publish.py entries --out "$RUNNER_TEMP/existing.json"
+          python3 -B tools/pages_api.py fetch --open-prs "$RUNNER_TEMP/prs.json" --releases "$RUNNER_TEMP/releases.json"
+          python3 -B tools/pages_plan.py --existing "$RUNNER_TEMP/existing.json" --open-prs "$RUNNER_TEMP/prs.json" --releases "$RUNNER_TEMP/releases.json" --out "$RUNNER_TEMP/ops.json"
+      - id: publish
+        if: steps.probe.outputs.ready == 'yes'
+        name: Publish to gh-pages
+        env:
+          PAGES_SIZE_LIMIT_MB: ${{ vars.PAGES_SIZE_LIMIT_MB }}
+        run: |
+          set +e
+          python3 -B tools/pages_publish.py apply --ops "$RUNNER_TEMP/ops.json" --archive "$RUNNER_TEMP/artifact/site.tar" --message-out "$RUNNER_TEMP/message.txt"
+          rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          case "$rc" in 0|3|4) ;; *) exit "$rc" ;; esac
+      - if: steps.probe.outputs.ready == 'yes' && github.event_name == 'pull_request' && steps.publish.outcome == 'success'
+        name: Write the comment
+        env:
+          PAGES_PR: ${{ github.event.pull_request.number }}
+          PAGES_ACTION: ${{ github.event.action }}
+          PAGES_RC: ${{ steps.publish.outputs.rc }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$PAGES_RC" = 3 ]; then kind=full
+          elif [ "$PAGES_ACTION" = closed ]; then kind=removed
+          else kind=preview; fi
+          python3 -B tools/pages_comment.py --kind "$kind" --pr "$PAGES_PR" --message-file "$RUNNER_TEMP/message.txt"
+      - if: steps.probe.outputs.ready == 'yes' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        name: Report the missing release pages
+        run: python3 -B tools/pages_missing.py --existing "$RUNNER_TEMP/existing.json" --releases "$RUNNER_TEMP/releases.json" >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.publish.outputs.rc == '3'
+        name: The site is full
+        run: exit 1
+
+  comment:
+    name: comment
+    needs: build
+    if: ${{ always() && needs.build.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Write the comment
+        env:
+          PAGES_PR: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f tools/pages_comment.py ]; then
+            python3 -B tools/pages_comment.py --kind failed --pr "$PAGES_PR"
+          else
+            echo "The default branch has no comment script yet." >> "$GITHUB_STEP_SUMMARY"
+          fi

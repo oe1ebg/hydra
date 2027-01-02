@@ -126,7 +126,9 @@ only: names, numbers and contacts are left out, hidden values stay hidden, and u
 It shows no decoded table.
 
 The file stays in your browser: the page sends it nowhere. The page does not connect to a radio and has no function
-that writes. It is built from `web/app` (`just web-build`) and deployed by the Pages workflow on a push to `main`.
+that writes. It is built from `web/app` (`just web-build`). The Pages workflow publishes it to the branch `gh-pages`.
+The site has an index with a link to each entry: `main/` (the page of the default branch), `pr/N/` (the preview of
+pull request N, removed when the pull request closes) and `release/TAG/` (the page of a published release).
 
 ## Linux
 
